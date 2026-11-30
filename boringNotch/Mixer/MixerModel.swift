@@ -90,6 +90,12 @@ final class MixerModel: ObservableObject {
         save(setting, for: appID)
     }
 
+    /// Focus mode uses this to mute an app, and to put the old setting back.
+    /// A full, unmuted setting removes the entry and the tap.
+    func applySetting(_ setting: MixerSetting, for appID: String) {
+        save(setting, for: appID)
+    }
+
     private func save(_ setting: MixerSetting, for appID: String) {
         lastActive[appID] = Date()
         settings[appID] = setting.needsTap ? setting : nil

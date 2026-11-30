@@ -17,6 +17,7 @@ struct TabModel: Identifiable {
 
 let tabs = [
     TabModel(label: "Home", icon: "house.fill", view: .home),
+    TabModel(label: "Today", icon: "sun.max.fill", view: .today),
     TabModel(label: "Shelf", icon: "tray.fill", view: .shelf),
     TabModel(label: "Mixer", icon: "slider.horizontal.3", view: .mixer)
 ]
@@ -24,13 +25,15 @@ let tabs = [
 struct TabSelectionView: View {
     @ObservedObject var coordinator = BoringViewCoordinator.shared
     @Default(.boringShelf) var boringShelf
+    @Default(.showTodayTab) var showTodayTab
     @Namespace var animation
 
     private var visibleTabs: [TabModel] {
-        if boringShelf {
-            return tabs
+        tabs.filter { tab in
+            if tab.view == .shelf && !boringShelf { return false }
+            if tab.view == .today && !showTodayTab { return false }
+            return true
         }
-        return tabs.filter { $0.view != .shelf }
     }
 
     var body: some View {
@@ -58,6 +61,11 @@ struct TabSelectionView: View {
             }
         }
         .clipShape(Capsule())
+        .onChange(of: showTodayTab) {
+            if !showTodayTab && coordinator.currentView == .today {
+                coordinator.currentView = .home
+            }
+        }
     }
 }
 

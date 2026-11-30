@@ -27,7 +27,160 @@ If you already run boring.notch, quit it first so the two don't fight over the n
 
 ## Build it yourself
 
-Open `boringNotch.xcodeproj` in Xcode and run the `boringNotch` scheme.
+Open `boringNotch.xcodeproj` in Xcode and run the `boringNotch` scheme. The personal features are off the upstream files as much as possible: new code is in `boringNotch/Personal/`, and that folder is its own synchronized group in the Xcode project.
+
+## Personal features
+
+Each one has a switch under **Settings → Personal**. The **Today** tab in the notch holds the detail. The closed notch shows one line: focus, an agent that needs you, or a close Jumu'ah first; otherwise the next salah, the HQ task, or an agent that is working.
+
+### Agent status and context
+
+Notch reads a local file and a loopback endpoint. Neither leaves the Mac.
+
+- File: `~/Library/Application Support/Notch/agents.json`
+- `POST http://127.0.0.1:17341/v1/agent` with one agent, or `POST /v1/status` with `{"agents":[...]}`. `GET /v1/status` returns the current list. The port is in Settings. The listener is bound to loopback.
+
+An agent record looks like this:
+
+```json
+{
+  "id": "claude:abc123",
+  "name": "Claude Code",
+  "state": "working",
+  "summary": "Read MixerView.swift",
+  "updatedAt": "2026-11-30T23:00:00Z",
+  "context": [
+    {"kind": "file", "label": "/path/MixerView.swift"},
+    {"kind": "search", "label": "NotchViews"},
+    {"kind": "tool", "label": "Read"},
+    {"kind": "source", "label": "https://example.com"}
+  ]
+}
+```
+
+`state` is `working`, `waiting` (input or approval), or `done`. Notch notifies on a change to `waiting` or `done`. Opening the notch shows that agent's context. Shell commands are not stored, only the tool name, so a command that contains a secret is not written into the file.
+
+On launch, Notch copies `notch-agent-hook.py` to `~/Library/Application Support/Notch/`. Point the hooks at that copy. The script reads the event JSON on stdin, updates the file, and POSTs to the loopback port. It prints nothing on stdout.
+
+Claude Code, in `~/.claude/settings.json` (add these next to any hooks you already have):
+
+```json
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {"hooks": [{"type": "command", "command": "python3 \"$HOME/Library/Application Support/Notch/notch-agent-hook.py\" --agent claude --name \"Claude Code\" --state working"}]}
+    ],
+    "PreToolUse": [
+      {"hooks": [{"type": "command", "command": "python3 \"$HOME/Library/Application Support/Notch/notch-agent-hook.py\" --agent claude --name \"Claude Code\" --state working"}]}
+    ],
+    "Notification": [
+      {"hooks": [{"type": "command", "command": "python3 \"$HOME/Library/Application Support/Notch/notch-agent-hook.py\" --agent claude --name \"Claude Code\" --state waiting"}]}
+    ],
+    "Stop": [
+      {"hooks": [{"type": "command", "command": "python3 \"$HOME/Library/Application Support/Notch/notch-agent-hook.py\" --agent claude --name \"Claude Code\" --state done"}]}
+    ]
+  }
+}
+```
+
+`Notification` is Claude Code's "needs you" event (permission or input). `Stop` is the turn finishing. Hook names follow [Claude Code's hook guide](https://code.claude.com/docs/en/hooks-guide).
+
+Cursor, in `~/.cursor/hooks.json` (this file is not read by cloud agents; those only see a project's `.cursor/hooks.json`):
+
+```json
+{
+  "version": 1,
+  "hooks": {
+    "beforeSubmitPrompt": [
+      {"command": "python3 \"/Users/YOU/Library/Application Support/Notch/notch-agent-hook.py\" --agent cursor --name \"Cursor\" --state working"}
+    ],
+    "preToolUse": [
+      {"command": "python3 \"/Users/YOU/Library/Application Support/Notch/notch-agent-hook.py\" --agent cursor --name \"Cursor\" --state working"}
+    ],
+    "beforeReadFile": [
+      {"command": "python3 \"/Users/YOU/Library/Application Support/Notch/notch-agent-hook.py\" --agent cursor --name \"Cursor\" --state working"}
+    ],
+    "stop": [
+      {"command": "python3 \"/Users/YOU/Library/Application Support/Notch/notch-agent-hook.py\" --agent cursor --name \"Cursor\" --state done"}
+    ]
+  }
+}
+```
+
+Cursor's documented hooks do not include a separate "waiting for approval" event. `stop` is done, and the tool hooks are working. To mark Cursor as waiting, POST `state: "waiting"` yourself, or add the same command on a hook you know fires for that prompt. Hook names follow [Cursor's hook docs](https://cursor.com/docs/hooks).
+
+Any other local agent can POST the same JSON. Replace `YOU` with your home directory. Two sessions stay separate because the hook appends the session id to the agent id.
+
+### Prayer times
+
+Default location is Kitchener-Waterloo, latitude `43.4516`, longitude `-80.4925`, calculation method ISNA (Aladhan method id 2). Times come from:
+
+`https://api.aladhan.com/v1/calendar/<year>/<month>?latitude=…&longitude=…&method=2`
+
+That URL was checked on 2026-11-30. The city lookup `timingsByCity?city=Kitchener&country=Canada` returned a placeholder latitude (`8.8888888`) the same day, so the app sends coordinates and does not use the city name. The month is saved under `~/Library/Application Support/Notch/prayer-cache.json` and reused offline. Turn on **Use manual times** to ignore the API and type Fajr, Dhuhr, Asr, Maghrib and Isha (`HH:mm`). Those times repeat every day.
+
+**Jumu'ah** is a Friday reminder, separate from Dhuhr. `13:30` in Settings is a placeholder, not a masjid's published time. Set the time and how many minutes before you want the notification.
+
+### HQ deadline
+
+The notch shows the **first task** in the Today view: title and deadline.
+
+HQ's MCP tool `list_tasks` was called on 2026-11-30. It returns:
+
+```json
+{"count": 1, "tasks": [{"id": "tsk_…", "title": "…", "deadline": "2026-12-03T02:35:00.000Z", "status": "inbox"}], "next_cursor": null}
+```
+
+`deadline` may be null. No HTTP API for that tool was found, so Notch does **not** guess a path. Paste the full URL that returns this JSON for the Today view into Settings. If the URL needs a key, save it there. It goes to the login Keychain (`local.notch` / `hq-api-key`) and is sent only as `Authorization: Bearer`. It is not written into settings or the repo. The last good task is cached in `hq-today.json` for when the request fails.
+
+Until that URL exists, the Today tab says to add an endpoint.
+
+### Focus and the site blocker
+
+The moon button in the open notch, and **Start focus** on the Today tab, run a timer (25 minutes unless you change it). While it runs, the helper blocks the domains in Settings for the whole Mac, not one browser.
+
+The first time, macOS asks for an administrator password. That installs `local.notch.focus`, a launch daemon. The password dialog is the system one (`do shell script … with administrator privileges`). Cancelling it blocks nothing. After that, start and stop do not ask again. Notch is sandboxed, and that dialog is the one part the sandbox may refuse. If it does, Settings shows the same command to run in Terminal. It uses the copy at `~/Library/Application Support/Notch/notch-focus-helper.py` (the app copies it out of the bundle on install). The build copies both scripts into the app with a Run Script phase, so Xcode does not try to compile the Python.
+
+The helper (`boringNotch/Personal/notch-focus-helper.py`):
+
+- listens only on `127.0.0.1:17342`, and checks a token in `~/Library/Application Support/Notch/focus-token` (mode 0600, not in git)
+- adds a marked block to `/etc/hosts` (`# BEGIN notch-focus` … `# END notch-focus`) and removes only that block
+- resolves the names with DNS (not `/etc/hosts`, so a previous block cannot poison the lookup) and loads a pf anchor `com.apple/notch.focus`. `pfctl -E` turns the packet filter on if it was off, and `pfctl -X` drops that reference when focus ends, so a filter that was already on stays on
+- does not rewrite the rest of `/etc/pf.conf`. It uses the stock `anchor "com.apple/*"` line. If that line is missing, names are still added to `/etc/hosts` and pf is skipped
+- watches Notch's pid and clears the block within a couple of seconds if the app crashes or is force-quit
+- clears again on the next launch, and when the daemon itself starts and the pid is gone (including after a reboot)
+
+**End focus**, **Quit**, or a crash all remove the block. Quitting also puts back any app volumes focus had muted. If the app is killed, those volumes are restored the next time it launches, before the mixer starts. Shared CDN addresses can affect other sites that use the same IPs; that limit is inherent in blocking by address.
+
+**Remove focus blocker…** in Settings asks for the password once and uninstalls the daemon, the token, and any leftover block.
+
+One domain per line. Wildcards are not accepted. The starting list is Instagram, LinkedIn, and X/Twitter, including the common hosts (`instagram.com`, `cdninstagram.com`, `linkedin.com`, `licdn.com`, `twitter.com`, `x.com`, `t.co`, `twimg.com`, and the `www` / `mobile` names).
+
+**Mute apps while focusing** takes bundle IDs, one per line (for example `com.tinyspeck.slackmacgap`). Focus mutes them through the existing mixer and restores the previous volume when focus ends.
+
+### What was tested, and what was not
+
+Tested on this Linux checkout, without Xcode:
+
+- `python3 boringNotch/Personal/notch-focus-helper.py self-test` checks domain rejection (newlines, wildcards, single labels), hosts-block insert and exact removal, private-address rejection, pf rule text, a crafted DNS packet, and a live lookup of `example.com`.
+- `python3 boringNotch/Personal/notch-agent-hook.py --self-test` checks that a Read event stores the file, a shell command's text is not stored, and a later `done` event keeps the context.
+
+Not tested, because this machine cannot build or run the macOS app:
+
+- The Xcode build, the notch UI, notifications, the Aladhan call from the app, Keychain access, the administrator password dialog, `/etc/hosts`, `pfctl`, and the launch daemon.
+- Ear checks for the mixer, including mute-during-focus.
+
+On your Mac:
+
+```bash
+python3 boringNotch/Personal/notch-focus-helper.py self-test
+python3 boringNotch/Personal/notch-agent-hook.py --self-test
+swiftc boringNotch/Personal/PrayerMath.swift boringNotch/Personal/HQTaskParse.swift \
+  boringNotch/Personal/AgentFeed.swift boringNotch/Personal/FocusRules.swift \
+  scripts/personal-logic-tests.swift -o /tmp/personal-logic-tests && /tmp/personal-logic-tests
+```
+
+Then build with `scripts/build-debug.sh` (full Xcode, not Command Line Tools), open the Today tab, and try: a hook POST, a prayer refresh, an HQ URL if you have one, and one focus session you can hear end (sites load again, muted apps come back). Force-quit once and confirm the sites unblock within a few seconds.
 
 ## Credit and license
 

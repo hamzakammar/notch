@@ -23,6 +23,7 @@ struct ContentView: View {
     @ObservedObject var batteryModel = BatteryStatusViewModel.shared
     @ObservedObject var brightnessManager = BrightnessManager.shared
     @ObservedObject var volumeManager = VolumeManager.shared
+    @ObservedObject var personal = PersonalCoordinator.shared
     @State private var hoverTask: Task<Void, Never>?
     @State private var isHovering: Bool = false
     @State private var anyDropDebounceTask: Task<Void, Never>?
@@ -65,6 +66,9 @@ struct ContentView: View {
             && vm.notchState == .closed && Defaults[.showPowerStatusNotifications]
         {
             chinWidth = 640
+        } else if personalUrgentStatus || personalIdleStatus {
+            // Left label (220), the gap the battery row uses (10), and the icon wing (76).
+            chinWidth += 306
         } else if (!coordinator.expandingView.show || coordinator.expandingView.type == .music)
             && vm.notchState == .closed && (musicManager.isPlaying || !musicManager.isPlayerIdle)
             && coordinator.musicLiveActivityEnabled && !vm.hideOnClosed
@@ -78,6 +82,22 @@ struct ContentView: View {
         }
 
         return chinWidth
+    }
+
+    /// Waiting agents, focus, and a close Jumu'ah replace the music line.
+    private var personalUrgentStatus: Bool {
+        vm.notchState == .closed && !vm.hideOnClosed && personal.closedLine?.urgent == true
+    }
+
+    /// Prayer, HQ and a working agent show when the notch is otherwise idle.
+    private var personalIdleStatus: Bool {
+        guard vm.notchState == .closed, !vm.hideOnClosed, personal.closedLine?.urgent != true, personal.closedLine != nil else {
+            return false
+        }
+        let music = (!coordinator.expandingView.show || coordinator.expandingView.type == .music)
+            && (musicManager.isPlaying || !musicManager.isPlayerIdle)
+            && coordinator.musicLiveActivityEnabled
+        return !music
     }
 
     var body: some View {
@@ -287,9 +307,13 @@ struct ContentView: View {
                       } else if coordinator.sneakPeek.show && Defaults[.inlineHUD] && (coordinator.sneakPeek.type != .music) && (coordinator.sneakPeek.type != .battery) && vm.notchState == .closed {
                           InlineHUD(type: $coordinator.sneakPeek.type, value: $coordinator.sneakPeek.value, icon: $coordinator.sneakPeek.icon, hoverAnimation: $isHovering, gestureProgress: $gestureProgress)
                               .transition(.opacity)
+                      } else if personalUrgentStatus {
+                          PersonalClosedStatus()
                       } else if (!coordinator.expandingView.show || coordinator.expandingView.type == .music) && vm.notchState == .closed && (musicManager.isPlaying || !musicManager.isPlayerIdle) && coordinator.musicLiveActivityEnabled && !vm.hideOnClosed {
                           MusicLiveActivity()
                               .frame(alignment: .center)
+                      } else if personalIdleStatus {
+                          PersonalClosedStatus()
                       } else if !coordinator.expandingView.show && vm.notchState == .closed && (!musicManager.isPlaying && musicManager.isPlayerIdle) && Defaults[.showNotHumanFace] && !vm.hideOnClosed  {
                           BoringFaceAnimation()
                        } else if vm.notchState == .open {
@@ -343,7 +367,10 @@ struct ContentView: View {
               }
               .zIndex(2)
             if vm.notchState == .open {
-                VStack {
+                VStack(spacing: 0) {
+                    if coordinator.currentView != .today {
+                        ContextPeekStrip()
+                    }
                     switch coordinator.currentView {
                     case .home:
                         NotchHomeView(albumArtNamespace: albumArtNamespace)
@@ -351,6 +378,8 @@ struct ContentView: View {
                         ShelfView()
                     case .mixer:
                         MixerList()
+                    case .today:
+                        TodayView()
                     }
                 }
                 .transition(

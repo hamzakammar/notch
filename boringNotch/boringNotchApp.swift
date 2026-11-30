@@ -70,7 +70,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             screenUnlockedObserver = nil
         }
         MusicManager.shared.destroy()
+        FocusModeService.shared.stopForQuit()
         MixerModel.shared.stop()
+        PersonalCoordinator.shared.stop()
         cleanupDragDetectors()
         cleanupWindows()
         XPCHelperClient.shared.stopMonitoringAccessibilityAuthorization()
@@ -424,7 +426,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         previousScreens = NSScreen.screens
+        FocusModeService.shared.recoverAfterLaunch()
         MixerModel.shared.start()
+        PersonalCoordinator.shared.start()
     }
 
     func playWelcomeSound() {
