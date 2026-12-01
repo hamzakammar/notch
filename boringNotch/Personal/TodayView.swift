@@ -119,12 +119,23 @@ struct TodayView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-            } else {
-                Text(deadline.line)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                if let action = task.nextAction, !action.isEmpty {
+                    Text(action)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
             }
+            if let upcoming = deadline.upcomingLine, !upcoming.isEmpty {
+                Text(upcoming)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Text(deadline.line)
+                .font(deadline.task == nil ? .callout : .caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(4)
         }
     }
 

@@ -38,22 +38,29 @@ let friday = PrayerMath.nextFriday(at: PrayerClock(hour: 13, minute: 30), now: a
 expect(friday.map { calendar.component(.weekday, from: $0) } == 6, "friday")
 
 let hq = """
-{"count":1,"tasks":[{"id":"tsk_test","title":"Example task","status":"inbox","deadline":"2026-12-03T02:35:00.000Z","version":1}],"next_cursor":null}
+{"date":"2026-12-01","tasks":[{"id":"tsk_test","title":"Example task","status":"inbox","priority":"high","deadline":"2026-12-03T02:35:00.000Z","next_action":"Send the note","progress":0}],"blocks":[{"title":"Deep work","start":"2026-12-01T15:00:00Z"}],"events":[{"name":"Standup","start":"2026-12-01T14:00:00Z"}]}
 """.data(using: .utf8)!
-if case .list(let task?) = HQTaskParse.readToday(hq) {
-    expect(task.title == "Example task", "hq title")
-    expect(task.deadline != nil, "hq deadline")
+let earlier = ISO8601DateFormatter().date(from: "2026-12-01T13:00:00Z")!
+if case .today(let snapshot) = HQTaskParse.readToday(hq, now: earlier) {
+    expect(snapshot.task?.title == "Example task", "hq title")
+    expect(snapshot.task?.nextAction == "Send the note", "hq next")
+    expect(snapshot.task?.deadline != nil, "hq deadline")
+    expect(snapshot.upcoming?.kind == "Event" && snapshot.upcoming?.title == "Standup", "next event")
 } else {
     expect(false, "hq parse")
 }
 let empty = """
-{"count":0,"tasks":[],"next_cursor":null}
+{"date":"2026-12-01","tasks":[],"blocks":[],"events":[]}
 """.data(using: .utf8)!
-if case .list(nil) = HQTaskParse.readToday(empty) {
+if case .today(let snapshot) = HQTaskParse.readToday(empty, now: earlier) {
+    expect(snapshot.task == nil, "empty today")
 } else {
-    expect(false, "empty today")
+    expect(false, "empty today shape")
 }
 expect(HQTaskParse.readToday(Data("nope".utf8)) == .unreadable, "bad hq")
+expect(HQAPI.todayURL(base: "")?.absoluteString == "https://hq.hamzaammar.ca/api/views/today", "default hq url")
+expect(HQAPI.todayURL(base: "https://hq.hamzaammar.ca/")?.absoluteString == "https://hq.hamzaammar.ca/api/views/today", "origin hq url")
+expect(HQAPI.todayURL(base: "https://hq.hamzaammar.ca/api/views/today")?.absoluteString == "https://hq.hamzaammar.ca/api/views/today", "full hq url")
 
 let agentJSON = """
 {"id":"claude:abc","name":"Claude Code","state":"waiting","summary":"Needs approval","updatedAt":"2026-11-30T23:00:00Z","context":[{"kind":"file","label":"MixerView.swift"}]}

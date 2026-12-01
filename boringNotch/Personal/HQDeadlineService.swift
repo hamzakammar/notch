@@ -4,11 +4,8 @@
 //
 //  Shows the first task HQ returns for its Today view.
 //
-//  Assumption, checked 2026-11-30: HQ's MCP tool `list_tasks` returns
-//  `{ "count", "tasks": [ { "id", "title", "deadline", "status", ... } ], "next_cursor" }`
-//  with `deadline` as ISO-8601 or null. No HTTP API for that tool was found,
-//  so this does not guess a path. Settings hold the full URL. The API key
-//  is sent as `Authorization: Bearer` and is read from the keychain.
+//  GET {server}/api/views/today with `Authorization: Bearer`. The server
+//  defaults to https://hq.hamzaammar.ca. The key is read from the keychain.
 //
 
 import Defaults
@@ -19,7 +16,8 @@ final class HQDeadlineService: ObservableObject {
     static let shared = HQDeadlineService()
 
     @Published private(set) var task: HQTaskSummary?
-    @Published private(set) var line = "Add an HQ endpoint in Settings"
+    @Published private(set) var upcomingLine: String?
+    @Published private(set) var line = "Save your HQ API key in Settings"
     @Published private(set) var usingCache = false
 
     private var timer: Timer?
@@ -32,6 +30,7 @@ final class HQDeadlineService: ObservableObject {
         stop()
         guard Defaults[.hqDeadlineEnabled] else {
             task = nil
+            upcomingLine = nil
             line = "HQ deadline is off"
             return
         }
@@ -55,57 +54,61 @@ final class HQDeadlineService: ObservableObject {
 
     func refresh() {
         guard Defaults[.hqDeadlineEnabled] else { return }
-        let endpoint = Defaults[.hqEndpoint].trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: endpoint), let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" else {
-            if task == nil {
-                line = endpoint.isEmpty ? "Add an HQ endpoint in Settings" : "HQ endpoint is not a URL"
-            }
+        guard let url = HQAPI.todayURL(base: Defaults[.hqEndpoint]) else {
+            line = "HQ server is not a URL. It should look like \(HQAPI.defaultBase)."
+            return
+        }
+        guard let key = KeychainStore.get(account: KeychainStore.hqAccount), !key.isEmpty else {
+            line = "No HQ API key in the Keychain. Save it in Settings. Notch will call \(url.absoluteString)."
             return
         }
         generation += 1
         let token = generation
         taskInFlight?.cancel()
-        taskInFlight = Task { await self.fetch(url, generation: token) }
+        taskInFlight = Task { await self.fetch(url, key: key, generation: token) }
     }
 
-    private func fetch(_ url: URL, generation: Int) async {
+    private func fetch(_ url: URL, key: String, generation: Int) async {
         var request = URLRequest(url: url)
         request.timeoutInterval = 15
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        if let key = KeychainStore.get(account: KeychainStore.hqAccount), !key.isEmpty {
-            request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-        }
+        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard generation == self.generation else { return }
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             guard (200..<300).contains(code) else {
-                line = task == nil ? "HQ returned \(code)" : "HQ returned \(code). Showing the last task."
+                let reason = (code == 401 || code == 403) ? "HQ rejected the API key" : "HQ returned \(code)"
+                line = task == nil ? "\(reason) from \(url.absoluteString)." : "\(reason). Showing the last task."
                 usingCache = task != nil
                 return
             }
             switch HQTaskParse.readToday(data) {
             case .unreadable:
-                line = "HQ replied, but not in the list_tasks shape"
-            case .list(nil):
-                task = nil
+                line = "HQ replied from \(url.absoluteString), but not in the /api/views/today shape."
+            case .today(let snapshot):
+                task = snapshot.task
+                upcomingLine = snapshot.upcoming.map { self.scheduleLine($0) }
                 usingCache = false
-                line = "Nothing in Today"
-                saveCache(nil)
-            case .list(let summary?):
-                task = summary
-                usingCache = false
-                line = deadlineLine(summary.deadline, prefix: "Today")
-                saveCache(summary)
+                line = snapshot.task == nil ? "Nothing in Today" : "From HQ"
+                saveCache(snapshot.task)
             }
         } catch {
             if task != nil {
                 usingCache = true
-                line = "Offline. Showing the last task."
+                line = "Couldn't reach HQ (\(error.localizedDescription)). Showing the last task."
             } else {
-                line = "Couldn't reach HQ"
+                line = "Couldn't reach \(url.absoluteString). \(error.localizedDescription)"
             }
         }
+    }
+
+    private func scheduleLine(_ item: HQWhenItem) -> String {
+        guard let when = item.when else { return "\(item.kind) · \(item.title)" }
+        let formatter = DateFormatter()
+        formatter.dateStyle = .none
+        formatter.timeStyle = .short
+        return "\(item.kind) · \(item.title) · \(formatter.string(from: when))"
     }
 
     private func deadlineLine(_ date: Date?, prefix: String) -> String {
@@ -122,7 +125,13 @@ final class HQDeadlineService: ObservableObject {
               let title = root["title"] as? String
         else { return }
         let deadline = (root["deadline"] as? String).flatMap(HQTaskParse.parseDate)
-        task = HQTaskSummary(id: root["id"] as? String ?? "", title: title, deadline: deadline, status: nil)
+        task = HQTaskSummary(
+            id: root["id"] as? String ?? "",
+            title: title,
+            deadline: deadline,
+            status: nil,
+            nextAction: root["next_action"] as? String
+        )
         usingCache = true
         line = deadlineLine(deadline, prefix: "Saved")
     }
@@ -133,6 +142,9 @@ final class HQDeadlineService: ObservableObject {
             var payload: [String: Any] = ["title": summary.title, "id": summary.id]
             if let deadline = summary.deadline {
                 payload["deadline"] = AgentFeed.isoString(deadline)
+            }
+            if let nextAction = summary.nextAction, !nextAction.isEmpty {
+                payload["next_action"] = nextAction
             }
             if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted]) {
                 try? data.write(to: NotchPaths.hqCacheFile, options: .atomic)

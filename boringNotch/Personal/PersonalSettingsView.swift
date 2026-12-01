@@ -34,6 +34,7 @@ struct PersonalSettings: View {
 
     @ObservedObject private var agents = AgentStatusService.shared
     @ObservedObject private var focus = FocusModeService.shared
+    @ObservedObject private var deadline = HQDeadlineService.shared
     @State private var domainText = ""
     @State private var bundleText = ""
     @State private var apiKey = ""
@@ -119,33 +120,39 @@ struct PersonalSettings: View {
                 Defaults.Toggle(key: .hqDeadlineEnabled) {
                     Text("Show the next HQ deadline")
                 }
-                TextField("Today endpoint", text: $hqEndpoint)
+                TextField("HQ server", text: $hqEndpoint)
                 Stepper(value: $hqRefreshMinutes, in: 1...120) {
                     Text("Refresh every \(hqRefreshMinutes) min")
                 }
                 SecureField("API key", text: $apiKey)
                 HStack {
                     Button("Save API key") {
-                        if KeychainStore.set(apiKey, account: KeychainStore.hqAccount) {
+                        if let failure = KeychainStore.set(apiKey, account: KeychainStore.hqAccount) {
+                            keyStatus = failure
+                        } else {
                             apiKey = ""
                             keyStatus = "API key is in the Keychain"
-                        } else {
-                            keyStatus = "Couldn't save the API key"
+                            deadline.refresh()
                         }
                     }
                     Button("Remove API key") {
                         KeychainStore.delete(account: KeychainStore.hqAccount)
                         apiKey = ""
                         keyStatus = "No API key saved"
+                        deadline.refresh()
                     }
                 }
                 Text(keyStatus)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Button("Check now") {
-                    HQDeadlineService.shared.refresh()
+                    deadline.refresh()
                 }
-                Text("Paste the full URL that returns HQ's list_tasks JSON for the Today view. The first task is shown. No URL is built in, because no HTTP API was verified. The key is sent as Authorization: Bearer and is never stored in settings.")
+                Text(deadline.line)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                Text("The server defaults to \(HQAPI.defaultBase). Notch calls /api/views/today on it and sends the key as Authorization: Bearer. The key stays in the Keychain.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } header: {
@@ -185,12 +192,20 @@ struct PersonalSettings: View {
                 Button("Remove focus blocker…") {
                     helperStatus = focus.removeHelper()
                 }
+                Button("Check focus helper") {
+                    helperStatus = focus.helperReport()
+                }
+                Text(focus.status)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
                 if !helperStatus.isEmpty {
                     Text(helperStatus)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
                 }
-                Text("One domain per line. Starting focus asks for an administrator password the first time, then a local helper blocks those names and their addresses until focus ends, Notch quits, or Notch crashes. Muted apps are restored.")
+                Text("One domain per line. Starting focus asks for an administrator password the first time, then a local helper blocks those names and their addresses until focus ends, Notch quits, or Notch crashes. This personal build is not sandboxed, because a sandboxed app cannot show that password dialog. Muted apps are restored.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } header: {
@@ -204,6 +219,9 @@ struct PersonalSettings: View {
             }
             if bundleText.isEmpty {
                 bundleText = focusMuteBundleIDs.joined(separator: "\n")
+            }
+            if hqEndpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                hqEndpoint = HQAPI.defaultBase
             }
         }
     }

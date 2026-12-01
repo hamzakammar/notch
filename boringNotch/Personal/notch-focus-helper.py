@@ -17,6 +17,10 @@ Install once, from the Notch app, which runs:
 
 with administrator privileges. The token is written to the user's
 Application Support folder and to a root-only copy. It is not printed.
+
+Check it from Terminal, without sudo:
+
+    python3 notch-focus-helper.py status
 """
 
 import argparse
@@ -652,13 +656,72 @@ def self_test():
     return 0
 
 
+def diagnose():
+    """Print whether the helper, token, and hosts block are in place. No root required."""
+    home = os.path.expanduser("~")
+    token_path = os.path.join(home, "Library", "Application Support", "Notch", "focus-token")
+    print("Notch focus helper")
+    print("plist: " + ("present" if os.path.exists(PLIST_PATH) else "missing " + PLIST_PATH))
+    token = ""
+    try:
+        with open(token_path, encoding="utf-8") as handle:
+            token = handle.read().strip()
+        print("token: present" if token else "token: file is empty")
+    except OSError as error:
+        print("token: missing (%s)" % (error.strerror or "unreadable"))
+    try:
+        with open(HOSTS_PATH, encoding="utf-8") as handle:
+            hosts = handle.read()
+        print("hosts block: " + ("active" if BEGIN in hosts else "not present"))
+    except OSError as error:
+        print("hosts: unreadable (%s)" % (error.strerror or "error"))
+    if not token:
+        print("helper: not checked, because this user has no token")
+        print("Install with: sudo python3 notch-focus-helper.py install --user <your short name>")
+        return 1
+    try:
+        connection = socket.create_connection(("127.0.0.1", PORT), 1.5)
+    except OSError as error:
+        print("helper: not listening on 127.0.0.1:%s (%s)" % (PORT, error.strerror or error))
+        return 1
+    try:
+        payload = json.dumps({"v": 1, "token": token, "cmd": "status"}) + "\n"
+        connection.sendall(payload.encode("utf-8"))
+        connection.shutdown(socket.SHUT_WR)
+        data = b""
+        while len(data) < 8192:
+            chunk = connection.recv(4096)
+            if not chunk:
+                break
+            data += chunk
+    except OSError as error:
+        print("helper: connection failed (%s)" % (error.strerror or error))
+        return 1
+    finally:
+        connection.close()
+    line = data.split(b"\n", 1)[0]
+    try:
+        reply = json.loads(line.decode("utf-8"))
+    except (UnicodeError, ValueError):
+        print("helper: unexpected reply")
+        return 1
+    if not isinstance(reply, dict) or reply.get("ok") is not True:
+        print("helper: refused the status check")
+        return 1
+    active = reply.get("active")
+    print("helper: running, block " + ("active" if active else "not active"))
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description="Notch focus blocker helper")
-    parser.add_argument("command", choices=("daemon", "install", "uninstall", "self-test"))
+    parser.add_argument("command", choices=("daemon", "install", "uninstall", "self-test", "status"))
     parser.add_argument("--user", default="")
     args = parser.parse_args()
     if args.command == "self-test":
         sys.exit(self_test())
+    if args.command == "status":
+        sys.exit(diagnose())
     if args.command == "install":
         if not args.user:
             sys.exit("--user is required")

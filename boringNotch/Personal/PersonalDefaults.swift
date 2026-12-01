@@ -77,9 +77,8 @@ extension Defaults.Keys {
     static let jumuahLeadMinutes = Key<Int>("jumuahLeadMinutes", default: 30)
 
     static let hqDeadlineEnabled = Key<Bool>("hqDeadlineEnabled", default: true)
-    /// Full URL that returns HQ `list_tasks` JSON for the Today view. Empty
-    /// until the owner sets one. No path is built in.
-    static let hqEndpoint = Key<String>("hqEndpoint", default: "")
+    /// HQ server. The app requests /api/views/today on this origin.
+    static let hqEndpoint = Key<String>("hqEndpoint", default: HQAPI.defaultBase)
     static let hqRefreshMinutes = Key<Int>("hqRefreshMinutes", default: 5)
 
     static let focusModeEnabled = Key<Bool>("focusModeEnabled", default: true)

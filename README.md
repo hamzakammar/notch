@@ -123,23 +123,26 @@ That URL was checked on 2026-11-30. The city lookup `timingsByCity?city=Kitchene
 
 ### HQ deadline
 
-The notch shows the **first task** in the Today view: title and deadline.
+The notch shows the **first task** from HQ's Today view: title and deadline. The Today tab also shows that task's `next_action`, and the next block or event when the same response includes one.
 
-HQ's MCP tool `list_tasks` was called on 2026-11-30. It returns:
+HQ's server defaults to `https://hq.hamzaammar.ca`. Notch calls `GET /api/views/today` and sends `Authorization: Bearer` with the key you save in **Settings → Personal**. The key goes to the login Keychain (`local.notch` / `hq-api-key`). It is not written into settings or the repo. Save the key, then **Check now**. The line under that button, and the Today tab, say what happened: missing key, rejected key, or the task.
 
-```json
-{"count": 1, "tasks": [{"id": "tsk_…", "title": "…", "deadline": "2026-12-03T02:35:00.000Z", "status": "inbox"}], "next_cursor": null}
-```
-
-`deadline` may be null. No HTTP API for that tool was found, so Notch does **not** guess a path. Paste the full URL that returns this JSON for the Today view into Settings. If the URL needs a key, save it there. It goes to the login Keychain (`local.notch` / `hq-api-key`) and is sent only as `Authorization: Bearer`. It is not written into settings or the repo. The last good task is cached in `hq-today.json` for when the request fails.
-
-Until that URL exists, the Today tab says to add an endpoint.
+`/api/views/today` returns `{date, tasks, blocks, events}`. Tasks are in your order and include `id`, `title`, `status`, `priority`, `deadline`, `next_action`, and `progress`. `deadline` may be null. The last good task is cached in `hq-today.json` when a later request fails. Change **HQ server** only if the server moves. The path stays `/api/views/today`.
 
 ### Focus and the site blocker
 
 The moon button in the open notch, and **Start focus** on the Today tab, run a timer (25 minutes unless you change it). While it runs, the helper blocks the domains in Settings for the whole Mac, not one browser.
 
-The first time, macOS asks for an administrator password. That installs `local.notch.focus`, a launch daemon. The password dialog is the system one (`do shell script … with administrator privileges`). Cancelling it blocks nothing. After that, start and stop do not ask again. Notch is sandboxed, and that dialog is the one part the sandbox may refuse. If it does, Settings shows the same command to run in Terminal. It uses the copy at `~/Library/Application Support/Notch/notch-focus-helper.py` (the app copies it out of the bundle on install). The build copies both scripts into the app with a Run Script phase, so Xcode does not try to compile the Python. That phase lists the two scripts as inputs and the copies inside the app as outputs, which is what Xcode's script sandbox allows.
+The first time, macOS asks for an administrator password. That installs `local.notch.focus`, a launch daemon. The password dialog is the system one (`do shell script … with administrator privileges`). Cancelling it blocks nothing. After that, start and stop do not ask again.
+
+This personal build turns the App Sandbox **off**. A sandboxed app cannot run that password dialog, so the helper never installed and focus did nothing. Quit any sandboxed copy and run this build. If the dialog still does not appear, Settings shows the AppleScript error and this command (the script path is the one Notch copied out of the app):
+
+```bash
+sudo python3 "$HOME/Library/Application Support/Notch/notch-focus-helper.py" install --user "$USER"
+python3 "$HOME/Library/Application Support/Notch/notch-focus-helper.py" status
+```
+
+`status` needs no root. It prints whether the token, the launch daemon plist, the hosts block, and the helper on `127.0.0.1:17342` are in place. **Check focus helper** in Settings runs the same check. The build copies both scripts into the app with a Run Script phase, so Xcode does not try to compile the Python. That phase lists the two scripts as inputs and the copies inside the app as outputs, which is what Xcode's script sandbox allows.
 
 The helper (`boringNotch/Personal/notch-focus-helper.py`):
 
@@ -180,7 +183,7 @@ swiftc boringNotch/Personal/PrayerMath.swift boringNotch/Personal/HQTaskParse.sw
   scripts/personal-logic-tests.swift -o /tmp/personal-logic-tests && /tmp/personal-logic-tests
 ```
 
-Then build with `scripts/build-debug.sh` (full Xcode, not Command Line Tools), open the Today tab, and try: a hook POST, a prayer refresh, an HQ URL if you have one, and one focus session you can hear end (sites load again, muted apps come back). Force-quit once and confirm the sites unblock within a few seconds.
+Then build with `scripts/build-debug.sh` (full Xcode, not Command Line Tools) and run that new app, not an older sandboxed one. In **Settings → Personal**, save the HQ key and press **Check now**: the line should name the first Today task, or say the key was rejected. Press **Start focus**: macOS should ask for your password, then Instagram, LinkedIn, and X should fail to load. **End focus** should bring them back. `python3 "$HOME/Library/Application Support/Notch/notch-focus-helper.py" status` should say the helper is running while focus is on, and that the block is not active after it ends. Force-quit once during focus and confirm the sites unblock within a few seconds.
 
 ## Credit and license
 

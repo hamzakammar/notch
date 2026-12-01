@@ -57,7 +57,14 @@ enum FocusHelperSession {
                 return Reply(ok: false, error: "The focus helper sent an unexpected reply.", missing: false)
             }
             if object["ok"] as? Bool == true {
-                return Reply(ok: true, error: object["warning"] as? String, missing: false)
+                var notes: [String] = []
+                if let warning = object["warning"] as? String, !warning.isEmpty {
+                    notes.append(warning)
+                }
+                if let active = object["active"] as? Bool {
+                    notes.append(active ? "A site block is active." : "No site block is active.")
+                }
+                return Reply(ok: true, error: notes.isEmpty ? nil : notes.joined(separator: " "), missing: false)
             }
             let error = object["error"] as? String ?? "The focus helper refused the request."
             return Reply(ok: false, error: error, missing: false)
@@ -245,8 +252,11 @@ final class FocusModeService: ObservableObject {
     }
 
     func installHelper() -> String {
+        if let blocked = sandboxRefusal() {
+            return blocked
+        }
         guard let script = preparedHelperScript() else {
-            return "Copy boringNotch/Personal/notch-focus-helper.py into \(NotchPaths.supportDirectory.path) and try again."
+            return "The focus helper is missing from the Notch app. From the repo, run: python3 boringNotch/Personal/notch-focus-helper.py status"
         }
         let command = "/usr/bin/python3 \(shellQuote(script.path)) install --user \(shellQuote(NSUserName()))"
         switch runAdmin(command) {
@@ -256,11 +266,34 @@ final class FocusModeService: ObservableObject {
         case .cancelled:
             return "Password prompt cancelled. Nothing was blocked."
         case .failed(let message):
-            return "\(message) If the password dialog did not appear, run this in Terminal:\n\(command)"
+            return "\(message)\nIf the password dialog did not appear, run this in Terminal:\n\(terminalInstallCommand(script))"
         }
     }
 
+    /// What Settings and the Today tab show for "Check focus helper".
+    func helperReport() -> String {
+        if let blocked = sandboxRefusal() {
+            return blocked
+        }
+        guard let script = preparedHelperScript() else {
+            return "The focus helper is missing from the Notch app. From the repo: python3 boringNotch/Personal/notch-focus-helper.py status"
+        }
+        let statusCommand = "python3 \(shellQuote(script.path)) status"
+        let reply = FocusHelperSession.status()
+        if reply.ok {
+            let detail = (reply.error?.isEmpty == false) ? reply.error! : "Helper is running."
+            return "\(detail)\nTerminal:\n\(statusCommand)"
+        }
+        if reply.missing {
+            return "Helper is not running, so focus cannot block sites yet.\nInstall from here, or in Terminal:\n\(terminalInstallCommand(script))\nThen:\n\(statusCommand)"
+        }
+        return "\(reply.error ?? "Helper check failed.")\nTerminal:\n\(statusCommand)"
+    }
+
     func removeHelper() -> String {
+        if let blocked = sandboxRefusal() {
+            return blocked
+        }
         guard let script = preparedHelperScript() else {
             return "Copy boringNotch/Personal/notch-focus-helper.py into \(NotchPaths.supportDirectory.path) and try again."
         }
@@ -302,6 +335,10 @@ final class FocusModeService: ObservableObject {
         }
         if reply.missing, !installTried {
             installTried = true
+            if let blocked = sandboxRefusal() {
+                status = blocked
+                return
+            }
             status = "macOS will ask for your password to install the focus blocker. It edits /etc/hosts and a pf anchor, and removes both when focus ends."
             let message = installHelper()
             if message.hasPrefix("Password prompt cancelled") || message.hasPrefix("Copy boringNotch/") {
@@ -383,6 +420,16 @@ final class FocusModeService: ObservableObject {
         "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
+    private func terminalInstallCommand(_ script: URL) -> String {
+        "sudo /usr/bin/python3 \(shellQuote(script.path)) install --user \(shellQuote(NSUserName()))"
+    }
+
+    /// App Sandbox sets this. `do shell script … with administrator privileges` cannot run there.
+    private func sandboxRefusal() -> String? {
+        guard ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil else { return nil }
+        return "Notch is still sandboxed, so macOS will not show the administrator password dialog and focus cannot install its helper. Quit this copy and run a build of this version, which turns the sandbox off."
+    }
+
     private func runAdmin(_ command: String) -> FocusAdminResult {
         let escaped = command
             .replacingOccurrences(of: "\\", with: "\\\\")
@@ -394,12 +441,13 @@ final class FocusModeService: ObservableObject {
         }
         let output = script.executeAndReturnError(&error)
         if let error {
-            let number = error[NSAppleScript.errorNumber] as? Int
+            let number = (error[NSAppleScript.errorNumber] as? NSNumber)?.intValue
             if number == -128 {
                 return .cancelled
             }
             let message = error[NSAppleScript.errorMessage] as? String ?? "The administrator command failed."
-            return .failed(message)
+            let suffix = number.map { " (AppleScript \($0))" } ?? ""
+            return .failed(message + suffix)
         }
         return .success(output.stringValue ?? "")
     }
