@@ -1,18 +1,62 @@
 #!/bin/bash
-# Build the personal Notch Release app without opening Xcode, ad-hoc sign it,
-# and replace the copy in Applications. Xcode itself can stay closed.
-# Command Line Tools alone are not enough.
+# Build the personal Notch Release app without opening Xcode, sign it with a
+# stable local certificate, and replace the copy in Applications.
+# Xcode itself can stay closed. Command Line Tools alone are not enough.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
+# These match boringNotch.xcodeproj. AXIsProcessTrusted() runs in the helper.
+app_bundle_id="local.notch"
+helper_bundle_id="local.notch.XPCHelper"
+identity_name="Notch Personal Local"
+
 login_item=0
-if [[ "${1:-}" == "--login" ]]; then
-    login_item=1
-elif [[ $# -gt 0 ]]; then
-    echo "Usage: ./scripts/install-personal.sh [--login]" >&2
-    exit 1
+reset_accessibility=0
+for arg in "$@"; do
+    case "$arg" in
+        --login) login_item=1 ;;
+        --reset-accessibility) reset_accessibility=1 ;;
+        *)
+            echo "Usage: ./scripts/install-personal.sh [--login] [--reset-accessibility]" >&2
+            exit 1
+            ;;
+    esac
+done
+
+confirm_bundle_ids() {
+    local pbx="$root/boringNotch.xcodeproj/project.pbxproj"
+    if ! grep -F -q "PRODUCT_BUNDLE_IDENTIFIER = ${app_bundle_id};" "$pbx"; then
+        echo "Expected app bundle id ${app_bundle_id} in $pbx" >&2
+        exit 1
+    fi
+    if ! grep -F -q "PRODUCT_BUNDLE_IDENTIFIER = ${helper_bundle_id};" "$pbx"; then
+        echo "Expected XPC helper bundle id ${helper_bundle_id} in $pbx" >&2
+        exit 1
+    fi
+}
+
+reset_accessibility_grants() {
+    confirm_bundle_ids
+    echo "Bundle id: ${app_bundle_id}"
+    echo "XPC helper bundle id: ${helper_bundle_id}"
+    echo "AXIsProcessTrusted() runs in ${helper_bundle_id}."
+    echo "tccutil reset Accessibility ${app_bundle_id}"
+    if ! tccutil reset Accessibility "$app_bundle_id"; then
+        echo "tccutil could not reset ${app_bundle_id}. Run that command in Terminal." >&2
+    fi
+    echo "tccutil reset Accessibility ${helper_bundle_id}"
+    if ! tccutil reset Accessibility "$helper_bundle_id"; then
+        echo "tccutil could not reset ${helper_bundle_id}. Run that command in Terminal." >&2
+    fi
+}
+
+if [[ "$reset_accessibility" -eq 1 ]]; then
+    reset_accessibility_grants
+    if [[ "$#" -eq 1 ]]; then
+        exit 0
+    fi
 fi
 
 developer_dir="$(xcode-select -p 2>/dev/null || true)"
@@ -117,13 +161,14 @@ for helper in notch-focus-helper.py notch-agent-hook.py; do
 done
 
 # The build is unsigned (CODE_SIGNING_ALLOWED=NO) so package targets never
-# look up a certificate. Sign the XPC helper first, with its entitlements,
-# then every other nested bundle, then the app. --deep is not used on the
-# app: it would replace the helper signature and drop those entitlements.
-sign_adhoc() {
-    local target="$1"
-    local entitlements="${2:-}"
-    local args=(codesign --force --sign - --timestamp=none)
+# look up a certificate. Sign nested code first, then the XPC helper with its
+# entitlements, then the app. --deep is not used: it would replace the helper
+# signature and drop those entitlements.
+sign_one() {
+    local identity="$1"
+    local target="$2"
+    local entitlements="${3:-}"
+    local args=(codesign --force --sign "$identity" --timestamp=none)
     if [[ -n "$entitlements" ]]; then
         args+=(--entitlements "$entitlements")
     fi
@@ -134,6 +179,79 @@ sign_adhoc() {
     "${args[@]}"
 }
 
+sign_bundle() {
+    local identity="$1"
+    local nested=()
+    local item
+    while IFS= read -r item; do
+        [[ -n "$item" ]] && nested+=("$item")
+    done < <(find "$app" -depth \( -name '*.xpc' -o -name '*.framework' -o -name '*.appex' -o -name '*.bundle' -o -name '*.dylib' \) ! -name 'BoringNotchXPCHelper.xpc' -print)
+    for item in "${nested[@]+"${nested[@]}"}"; do
+        sign_one "$identity" "$item" || return 1
+    done
+    local helper_xpc="$app/Contents/XPCServices/BoringNotchXPCHelper.xpc"
+    if [[ ! -d "$helper_xpc" ]]; then
+        echo "BoringNotchXPCHelper.xpc was not inside the app." >&2
+        return 1
+    fi
+    echo "Signing order: nested code, then ${helper_bundle_id}, then ${app_bundle_id}."
+    sign_one "$identity" "$helper_xpc" "$helper_entitlements" || return 1
+    sign_one "$identity" "$app" "$app_entitlements" || return 1
+}
+
+login_keychain() {
+    if [[ -f "$HOME/Library/Keychains/login.keychain-db" ]]; then
+        echo "$HOME/Library/Keychains/login.keychain-db"
+    else
+        echo "$HOME/Library/Keychains/login.keychain"
+    fi
+}
+
+identity_is_present() {
+    security find-identity -v -p codesigning 2>/dev/null | grep -F "\"${identity_name}\"" >/dev/null
+}
+
+ensure_personal_identity() {
+    if identity_is_present; then
+        echo "Using existing login-keychain identity: ${identity_name}"
+        return 0
+    fi
+    local keychain tmp pass
+    keychain="$(login_keychain)"
+    if [[ ! -f "$keychain" ]]; then
+        echo "Login keychain not found at $keychain" >&2
+        return 1
+    fi
+    tmp="$(mktemp -d)"
+    pass="$(uuidgen 2>/dev/null || echo "notch-personal-local")"
+    cat > "$tmp/codesign.cnf" <<'EOF'
+[ req ]
+distinguished_name = dn
+x509_extensions = v3_req
+prompt = no
+[ dn ]
+CN = Notch Personal Local
+[ v3_req ]
+basicConstraints = critical,CA:TRUE
+keyUsage = critical,digitalSignature,keyCertSign
+extendedKeyUsage = critical,codeSigning
+EOF
+    openssl req -new -newkey rsa:2048 -nodes -x509 -days 3650 \
+        -config "$tmp/codesign.cnf" -extensions v3_req \
+        -keyout "$tmp/key.pem" -out "$tmp/cert.pem" >/dev/null \
+        || { rm -rf "$tmp"; return 1; }
+    openssl pkcs12 -export -inkey "$tmp/key.pem" -in "$tmp/cert.pem" \
+        -out "$tmp/cert.p12" -passout "pass:${pass}" >/dev/null \
+        || { rm -rf "$tmp"; return 1; }
+    security delete-certificate -c "$identity_name" "$keychain" >/dev/null 2>&1 || true
+    security import "$tmp/cert.p12" -k "$keychain" -P "$pass" -f pkcs12 -T /usr/bin/codesign >/dev/null \
+        || { rm -rf "$tmp"; return 1; }
+    security add-trusted-cert -r trustRoot -p codeSign -k "$keychain" "$tmp/cert.pem" >/dev/null \
+        || { rm -rf "$tmp"; return 1; }
+    rm -rf "$tmp"
+    identity_is_present
+}
+
 app_entitlements="$root/boringNotch/boringNotch.entitlements"
 helper_entitlements="$root/BoringNotchXPCHelper/BoringNotchXPCHelper.entitlements"
 if [[ ! -f "$app_entitlements" || ! -f "$helper_entitlements" ]]; then
@@ -141,22 +259,45 @@ if [[ ! -f "$app_entitlements" || ! -f "$helper_entitlements" ]]; then
     exit 1
 fi
 
-nested=()
-while IFS= read -r item; do
-    [[ -n "$item" ]] && nested+=("$item")
-done < <(find "$app" -depth \( -name '*.xpc' -o -name '*.framework' -o -name '*.appex' -o -name '*.bundle' -o -name '*.dylib' \) -print)
-for item in "${nested[@]+"${nested[@]}"}"; do
-    case "$item" in
-        */BoringNotchXPCHelper.xpc)
-            sign_adhoc "$item" "$helper_entitlements"
-            ;;
-        *)
-            sign_adhoc "$item"
-            ;;
-    esac
-done
-sign_adhoc "$app" "$app_entitlements"
+sign_with="-"
+if ensure_personal_identity; then
+    sign_with="$identity_name"
+else
+    echo "warning: could not use ${identity_name}. Falling back to ad-hoc signing." >&2
+    echo "warning: Accessibility will not survive the next rebuild, because ad-hoc signatures change." >&2
+fi
+
+if [[ "$sign_with" != "-" ]]; then
+    if ! sign_bundle "$sign_with"; then
+        echo "warning: signing with ${identity_name} failed. Falling back to ad-hoc signing." >&2
+        echo "warning: Accessibility will not survive the next rebuild, because ad-hoc signatures change." >&2
+        sign_bundle "-"
+        sign_with="-"
+    fi
+else
+    sign_bundle "-"
+fi
+
+plist_id() {
+    /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1"
+}
+built_app_id="$(plist_id "$app/Contents/Info.plist")"
+built_helper_id="$(plist_id "$app/Contents/XPCServices/BoringNotchXPCHelper.xpc/Contents/Info.plist")"
+echo "Bundle id: ${built_app_id}"
+echo "XPC helper bundle id: ${built_helper_id}"
+if [[ "$built_app_id" != "$app_bundle_id" || "$built_helper_id" != "$helper_bundle_id" ]]; then
+    echo "Built bundle ids do not match the project (${app_bundle_id}, ${helper_bundle_id})." >&2
+    exit 1
+fi
 codesign --verify --verbose=2 "$app"
+echo "Designated requirement:"
+codesign -d -r- "$app/Contents/XPCServices/BoringNotchXPCHelper.xpc" 2>&1 || true
+codesign -d -r- "$app" 2>&1 || true
+if [[ "$sign_with" == "-" ]]; then
+    echo "Signed ad-hoc. If Accessibility already lists Notch, the grant is for an older signature."
+    echo "tccutil reset Accessibility ${app_bundle_id}"
+    echo "tccutil reset Accessibility ${helper_bundle_id}"
+fi
 
 if pgrep -x Notch >/dev/null 2>&1; then
     osascript -e 'tell application "Notch" to quit' >/dev/null 2>&1 || true

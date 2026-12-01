@@ -43,10 +43,16 @@ Then, from this repo:
 ./scripts/install-personal.sh
 ```
 
-That builds the Release app, ad-hoc signs it (no "Notch Local Signing" certificate), quits a running Notch, and copies `Notch.app` to `/Applications` (or `~/Applications` if that folder is not writable). After a `git pull`, run the same command again. Add `--login` to register a login item:
+That builds the Release app and signs it with a self-signed `Notch Personal Local` certificate in the login keychain, so Accessibility keeps trusting the same designated requirement across rebuilds. The XPC helper is signed first, then the app. If the certificate cannot be created, the script falls back to an ad-hoc signature and says so. It quits a running Notch and copies `Notch.app` to `/Applications` (or `~/Applications` if that folder is not writable). After a `git pull`, run the same command again. Add `--login` to register a login item:
 
 ```bash
 ./scripts/install-personal.sh --login
+```
+
+If System Settings still lists Notch as allowed but the HUD does not replace, clear the stale grant. The bundle id is `local.notch`. `AXIsProcessTrusted()` runs in the XPC helper, `local.notch.XPCHelper`:
+
+```bash
+./scripts/install-personal.sh --reset-accessibility
 ```
 
 Notch has no Dock icon. Open Settings or Quit from the menu bar slider, or right-click the notch. Settings still comes to the front.

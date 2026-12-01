@@ -5,6 +5,7 @@
 //  Created by Richard Kunkli on 07/08/2024.
 //
 
+import AppKit
 import AVFoundation
 import Defaults
 import EventKit
@@ -500,16 +501,17 @@ struct HUD: View {
                 
                 if !accessibilityAuthorized {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Accessibility access is required to replace the system HUD.")
+                        Text("Accessibility is not trusted for \(Bundle.main.bundleIdentifier ?? "local.notch"). Toggle Notch off and on.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
 
-                        HStack(spacing: 12) {
-                            Button("Request Accessibility") {
-                                XPCHelperClient.shared.requestAccessibilityAuthorization()
+                        Button("Open Accessibility") {
+                            XPCHelperClient.shared.requestAccessibilityAuthorization()
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                                NSWorkspace.shared.open(url)
                             }
-                            .buttonStyle(.borderedProminent)
                         }
+                        .buttonStyle(.borderedProminent)
                     }
                     .padding(.top, 6)
                 }
