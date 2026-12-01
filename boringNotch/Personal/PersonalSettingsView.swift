@@ -10,10 +10,6 @@ import SwiftUI
 
 struct PersonalSettings: View {
     @Default(.showTodayTab) private var showTodayTab
-    @Default(.agentStatusEnabled) private var agentStatusEnabled
-    @Default(.agentNotificationsEnabled) private var agentNotificationsEnabled
-    @Default(.agentStatusPort) private var agentStatusPort
-    @Default(.contextPeekEnabled) private var contextPeekEnabled
     @Default(.prayerTimesEnabled) private var prayerTimesEnabled
     @Default(.prayerLatitude) private var prayerLatitude
     @Default(.prayerLongitude) private var prayerLongitude
@@ -34,7 +30,6 @@ struct PersonalSettings: View {
     @Default(.focusMuteApps) private var focusMuteApps
     @Default(.focusMuteBundleIDs) private var focusMuteBundleIDs
 
-    @ObservedObject private var agents = AgentStatusService.shared
     @ObservedObject private var focus = FocusModeService.shared
     @ObservedObject private var deadline = HQDeadlineService.shared
     @ObservedObject private var prayer = PrayerTimesService.shared
@@ -51,30 +46,7 @@ struct PersonalSettings: View {
                     Text("Show the Today tab")
                 }
             } footer: {
-                Text("Home, prayer times, agents, the HQ deadline and focus live on the Today tab. Hovering the notch still shows a one-line status when something needs you.")
-            }
-
-            Section {
-                Defaults.Toggle(key: .agentStatusEnabled) {
-                    Text("Show agent status")
-                }
-                Defaults.Toggle(key: .agentNotificationsEnabled) {
-                    Text("Notify when an agent finishes or needs you")
-                }
-                Defaults.Toggle(key: .contextPeekEnabled) {
-                    Text("Show context when the notch opens")
-                }
-                Stepper(value: $agentStatusPort, in: 1024...65535) {
-                    Text("Local port \(agentStatusPort)")
-                }
-                Text(agents.statusLine)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text("Hooks write ~/Library/Application Support/Notch/agents.json and can POST to 127.0.0.1 on this port. Nothing is uploaded.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } header: {
-                Text("Agents")
+                Text("Home, prayer times, the HQ deadline and focus live on the Today tab. HQ tasks live on the HQ tab. Hovering the notch still shows a one-line status when something needs you.")
             }
 
             Section {
@@ -165,6 +137,9 @@ struct PersonalSettings: View {
             }
 
             Section {
+                Defaults.Toggle(key: .showHQTab) {
+                    Text("Show the HQ tab")
+                }
                 Defaults.Toggle(key: .hqDeadlineEnabled) {
                     Text("Show the next HQ deadline")
                 }
@@ -205,7 +180,7 @@ struct PersonalSettings: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
-                Text("The server defaults to \(HQAPI.defaultBase). Notch calls /api/views/today on it and sends the key as Authorization: Bearer. The key is stored in the login Keychain. If macOS refuses that, it is saved in a private file under Application Support, and the status line includes the Keychain error code.")
+                Text("The server defaults to \(HQAPI.defaultBase). The same key is sent as Authorization: Bearer. The HQ tab loads tasks, the briefing, and what needs you. The deadline line still calls /api/views/today. The key is stored in the login Keychain. If macOS refuses that, it is saved in a private file under Application Support, and the status line includes the Keychain error code. When a task needs you, the closed notch shows a count and stays its normal width.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } header: {

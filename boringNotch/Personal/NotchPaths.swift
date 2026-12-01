@@ -2,7 +2,7 @@
 //  NotchPaths.swift
 //  boringNotch
 //
-//  Hooks and the app share one folder in the real home directory. A sandboxed
+//  The focus helper and the app share one folder in the real home directory. A sandboxed
 //  app's NSHomeDirectory() is the container, so this asks the account database.
 //
 
@@ -10,7 +10,6 @@ import Darwin
 import Foundation
 
 enum NotchPaths {
-    static let agentPortDefault = 17341
     static let focusHelperPort = 17342
 
     static var realHome: String {
@@ -23,10 +22,6 @@ enum NotchPaths {
     static var supportDirectory: URL {
         URL(fileURLWithPath: realHome, isDirectory: true)
             .appendingPathComponent("Library/Application Support/Notch", isDirectory: true)
-    }
-
-    static var agentsFile: URL {
-        supportDirectory.appendingPathComponent("agents.json")
     }
 
     static var prayerCacheFile: URL {
@@ -43,10 +38,6 @@ enum NotchPaths {
 
     static var focusTokenFile: URL {
         supportDirectory.appendingPathComponent("focus-token")
-    }
-
-    static var agentHookScript: URL {
-        supportDirectory.appendingPathComponent("notch-agent-hook.py")
     }
 
     static var focusHelperScript: URL {

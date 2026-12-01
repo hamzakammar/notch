@@ -149,7 +149,7 @@ final class HQDeadlineService: ObservableObject {
         if let summary {
             var payload: [String: Any] = ["title": summary.title, "id": summary.id]
             if let deadline = summary.deadline {
-                payload["deadline"] = AgentFeed.isoString(deadline)
+                payload["deadline"] = HQTaskParse.isoString(deadline)
             }
             if let nextAction = summary.nextAction, !nextAction.isEmpty {
                 payload["next_action"] = nextAction

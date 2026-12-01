@@ -59,11 +59,9 @@ struct ManualPrayerTimes: Codable, Hashable, Defaults.Serializable {
 
 extension Defaults.Keys {
     static let showTodayTab = Key<Bool>("showTodayTab", default: true)
-
-    static let agentStatusEnabled = Key<Bool>("agentStatusEnabled", default: true)
-    static let agentNotificationsEnabled = Key<Bool>("agentNotificationsEnabled", default: true)
-    static let agentStatusPort = Key<Int>("agentStatusPort", default: 17341)
-    static let contextPeekEnabled = Key<Bool>("contextPeekEnabled", default: true)
+    static let showHQTab = Key<Bool>("showHQTab", default: true)
+    /// Local scratch pad on the HQ tab. It is never sent to HQ.
+    static let hqScratch = Key<String>("hqScratch", default: "")
 
     static let prayerTimesEnabled = Key<Bool>("prayerTimesEnabled", default: true)
     /// Kitchener City Hall. Aladhan's city lookup returned a placeholder

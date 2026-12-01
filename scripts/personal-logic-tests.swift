@@ -70,16 +70,91 @@ expect(HQAPI.todayURL(base: "")?.absoluteString == "https://hq.hamzaammar.ca/api
 expect(HQAPI.todayURL(base: "https://hq.hamzaammar.ca/")?.absoluteString == "https://hq.hamzaammar.ca/api/views/today", "origin hq url")
 expect(HQAPI.todayURL(base: "https://hq.hamzaammar.ca/api/views/today")?.absoluteString == "https://hq.hamzaammar.ca/api/views/today", "full hq url")
 
-let agentJSON = """
-{"id":"claude:abc","name":"Claude Code","state":"waiting","summary":"Needs approval","updatedAt":"2026-11-30T23:00:00Z","context":[{"kind":"file","label":"MixerView.swift"}]}
+expect(HQAPI.origin(base: "https://hq.hamzaammar.ca/")?.absoluteString == "https://hq.hamzaammar.ca/", "hq origin")
+expect(HQAPI.origin(base: "https://hq.hamzaammar.ca/api/views/today")?.absoluteString == "https://hq.hamzaammar.ca/", "hq origin from today path")
+
+let hqDay = "2026-12-01"
+func hqTask(_ id: String, _ title: String, _ status: String, today: String? = nil, position: Int? = nil, priority: String? = nil, deadline: String? = nil, created: String = "2026-12-01T12:00:00Z", changed: String? = nil, claimed: String? = nil) -> HQOpenTask {
+    HQOpenTask(
+        id: id, title: title, description: nil, status: status, version: 3,
+        priority: priority, deadline: deadline, today_date: today, today_position: position,
+        progress: nil, blocker: nil, agent_executable: nil, required_capabilities: nil,
+        claimed_by: nil, created_at: created, status_changed_at: changed, claimed_at: claimed
+    )
+}
+let board = [
+    hqTask("today-late", "Later", "ready", today: hqDay, position: 2),
+    hqTask("today-first", "First", "inbox", today: hqDay, position: 1),
+    hqTask("blocked", "Blocked", "blocked", changed: "2026-12-01T18:00:00Z"),
+    hqTask("review", "Review", "review", changed: "2026-12-01T10:00:00Z"),
+    hqTask("working", "Working", "in_progress", claimed: "2026-12-01T09:00:00Z"),
+    hqTask("urgent", "Urgent", "ready", priority: "urgent", deadline: "2026-12-03T15:00:00Z", created: "2026-12-01T08:00:00Z"),
+    hqTask("low", "Low", "ready", priority: "low", created: "2026-12-01T07:00:00Z"),
+    hqTask("plain", "Plain", "ready", deadline: "2026-12-02T15:00:00Z", created: "2026-12-01T06:00:00Z"),
+    hqTask("inbox", "Inbox", "inbox", created: "2026-12-01T05:00:00Z")
+]
+let sections = HQBoard.sections(tasks: board, day: hqDay)
+expect(sections.map(\.kind) == [.today, .waiting, .working, .upNext, .inbox], "section order")
+expect(sections[0].tasks.map(\.id) == ["today-first", "today-late"], "today order")
+expect(sections[1].tasks.map(\.id) == ["blocked", "review"], "waiting order")
+expect(sections[3].tasks.map(\.id) == ["urgent", "plain", "low"], "ready order")
+expect(HQBoard.needsYouCount(board) == 2, "needs you")
+expect(HQBoard.closedCount(0) == nil, "no closed count")
+expect(HQBoard.closedCount(1) == "1 needs you", "one needs you")
+expect(HQBoard.closedCount(2) == "2 need you", "two need you")
+expect(HQBoard.header(openCount: 9, needsYou: 2) == "9 to-dos · 2 need you", "header")
+let longTitle = String(repeating: "a", count: 600)
+let clipped = HQBoard.addFields(longTitle + "\nhello", forAgents: false)
+expect(clipped?.title.count == 498, "title clip")
+expect(clipped?.title.hasSuffix("…") == true, "title ellipsis")
+expect(clipped?.description == "hello", "description")
+expect(clipped?.status == "inbox", "inbox create")
+let agentFields = HQBoard.addFields("Ship it", forAgents: true)!
+let created = HQBoard.createObject(agentFields, key: "idem-1")
+expect(created["source"] as? String == "notch", "source")
+expect(created["client_ref"] as? String == "idem-1", "client ref")
+expect(created["status"] as? String == "ready", "agent status")
+expect(created["agent_executable"] as? Bool == true, "agent executable")
+expect((created["required_capabilities"] as? [String]) == ["research"], "research capability")
+expect(HQBoard.answerObject("because")["answer"] as? String == "because", "answer body")
+expect(HQBoard.answerObject("because").count == 1, "answer only")
+expect(HQBoard.decideObject(note: nil).isEmpty, "empty decide")
+expect(HQBoard.decideObject(note: "ok")["note"] as? String == "ok", "decide note")
+expect(HQBoard.statusObject(version: 4, status: "done")["version"] as? Int == 4, "status version")
+let sent = HQBoard.sendToAgentObject(version: 2, capabilities: [])
+expect((sent["required_capabilities"] as? [String]) == ["research"], "default capability")
+let page = """
+{"tasks":[{"id":"t1","title":"One","status":"review","version":7}],"next_cursor":null}
 """.data(using: .utf8)!
-let agents = AgentFeed.applying(agentJSON, to: [])
-expect(agents?.first?.state == "waiting", "agent state")
-expect(agents?.first?.context.first?.kind == "file", "agent file")
-let done = AgentFeed.upsert(agents ?? [], AgentRecord(id: "claude:abc", name: "Claude Code", state: "done", summary: "", updatedAt: Date(), context: []))
-expect(done.first?.state == "done", "agent done")
-expect(done.first?.summary == "Needs approval", "kept summary")
-expect(done.first?.context.count == 1, "kept context")
+expect(HQBoard.taskPage(from: page)?.tasks.first?.version == 7, "task page")
+let detail = """
+{"task":{"id":"t1","title":"One","status":"review","version":7},"approvals":[{"id":"a1","status":"pending","kind":"push_branch","summary":"Push"},{"id":"a2","status":"approved","kind":"push_branch","summary":"Old"}]}
+""".data(using: .utf8)!
+expect(HQBoard.pendingApprovals(from: detail).map(\.id) == ["a1"], "pending approval")
+let briefing = """
+{"date":"2026-12-01","text":"TODAY\\nNothing planned for today.","speak":"Your list is empty.","counts":{"today":0,"other":1,"total":1}}
+""".data(using: .utf8)!
+expect(HQBoard.briefing(from: briefing)?.date == "2026-12-01", "briefing date")
+expect(HQBoard.briefing(from: briefing)?.total == 1, "briefing total")
+let nowJSON = """
+{"agents_working":[{"agent":{"id":"ag1","name":"Ada"},"task":{"id":"t1","title":"One"}}],"next_commitment":{"fixed":{"title":"Lunch","starts_at":"2026-12-01T17:00:00Z","ends_at":null},"block":null}}
+""".data(using: .utf8)!
+expect(HQBoard.agentNames(from: nowJSON)["ag1"] == "Ada", "agent name")
+expect(HQBoard.commitmentLine(from: nowJSON, now: ISO8601DateFormatter().date(from: "2026-12-01T16:00:00Z")!)?.hasPrefix("Lunch") == true, "commitment")
+let stop = """
+{"stop":{"active":true,"reason":"shipping","at":null,"by":null}}
+""".data(using: .utf8)!
+expect(HQBoard.stopBanner(from: stop) == "HQ is stopped · shipping", "stop banner")
+expect(HQBoard.principalName(from: #"{"id":"p","name":"Hamza","kind":"owner","scopes":[]}"#.data(using: .utf8)!) == "Hamza", "me")
+let conflict = """
+{"error":{"code":"conflict","message":"Version mismatch.","details":{"current":{"id":"t1","title":"One","status":"ready","version":9}}}}
+""".data(using: .utf8)!
+expect(HQBoard.conflictTask(from: conflict)?.version == 9, "conflict version")
+expect(HQBoard.dueLabel(deadline: "2026-11-30T15:00:00Z", today: hqDay, now: ISO8601DateFormatter().date(from: "2026-12-01T16:00:00Z")!) == "overdue", "overdue")
+expect(HQBoard.tasksPath(cursor: nil).contains("status=inbox,ready,in_progress,blocked,review"), "task query")
+let origin = HQAPI.origin(base: "https://hq.hamzaammar.ca")!
+expect(HQBoard.url(origin: origin, path: "api/tasks/abc/status")?.absoluteString == "https://hq.hamzaammar.ca/api/tasks/abc/status", "task url")
+expect(HQBoard.url(origin: origin, path: HQBoard.tasksPath(cursor: "ab/cd"))?.query?.contains("cursor=ab/cd") == true, "cursor query")
 
 expect(FocusRules.normalizedDomains(["Instagram.com", "instagram.com", "nope", "instagram.com\nevil.com"]) == ["instagram.com"], "domains")
 expect(!FocusRules.isValidDomain("*.x.com"), "wildcard")

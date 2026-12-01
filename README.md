@@ -57,87 +57,19 @@ If System Settings still lists Notch as allowed but the HUD does not replace, cl
 
 Notch has no Dock icon. Open Settings or Quit from the menu bar slider, or right-click the notch. Settings still comes to the front.
 
-Each feature has a switch under **Settings → Personal**. The **Today** tab holds the detail. The closed notch stays its normal width. A short status can sit in that footprint, and only in the last few minutes before a prayer or while a prayer window is closing. It does not grow into the menu bar.
+Each feature has a switch under **Settings → Personal**. The **Today** tab holds prayer, focus, and the next deadline. The **HQ** tab holds the task list. The closed notch stays its normal width. A short status can sit in that footprint: a prayer cue, or a count when a task needs you. It does not grow into the menu bar.
 
 The open notch shows one prayer: `Asr in 28m`, or `Asr 2:29 · free at 3:10` when the first free gap of at least 10 minutes starts after the adhan. Shorter gaps are skipped. Those times are stored in `~/Library/Application Support/Notch/prayer-slots.json` and drive the countdown. The full day is under Settings → Personal, not on the notch. One **Prayed** button appears while that prayer's window is open. At the time to pray, and again if **Prayed** was not tapped before the window closes, the notch pulses and opens briefly. There is no sound. Focus does not pause or end. The closed notch stays its normal width.
 
-### Agent status and context
+### HQ tab
 
-Notch reads a local file and a loopback endpoint. Neither leaves the Mac.
+The HQ tab is the task list from the HQ note, inside the notch. Turn it on under **Settings → Personal**. It uses the HQ server and API key already saved for the deadline (default `https://hq.hamzaammar.ca`).
 
-- File: `~/Library/Application Support/Notch/agents.json`
-- `POST http://127.0.0.1:17341/v1/agent` with one agent, or `POST /v1/status` with `{"agents":[...]}`. `GET /v1/status` returns the current list. The port is in Settings. The listener is bound to loopback.
+The list follows HQ's briefing: Today, Waiting on you, Agents working on, Up next, then Inbox. Empty sections stay hidden. The header counts open tasks and how many need you (blocked or in review). The closed notch shows only that count, such as `2 need you`, and only when it is not already showing a prayer or focus cue. It stays inside the normal closed width.
 
-An agent record looks like this:
+From the tab you can add a task to the Inbox or send it straight to an agent, mark a task done, send an Inbox task to an agent, answer a blocked task, and approve or reject a pending approval. A task title opens that task on the HQ site. The briefing text is under **Briefing**. The next calendar commitment is the line under the add field. Scratch is typed on the tab and stays on this Mac.
 
-```json
-{
-  "id": "claude:abc123",
-  "name": "Claude Code",
-  "state": "working",
-  "summary": "Read MixerView.swift",
-  "updatedAt": "2026-11-30T23:00:00Z",
-  "context": [
-    {"kind": "file", "label": "/path/MixerView.swift"},
-    {"kind": "search", "label": "NotchViews"},
-    {"kind": "tool", "label": "Read"},
-    {"kind": "source", "label": "https://example.com"}
-  ]
-}
-```
-
-`state` is `working`, `waiting` (input or approval), or `done`. Notch notifies on a change to `waiting` or `done`. Opening the notch shows that agent's context. Shell commands are not stored, only the tool name, so a command that contains a secret is not written into the file.
-
-On launch, Notch copies `notch-agent-hook.py` to `~/Library/Application Support/Notch/`. Point the hooks at that copy. The script reads the event JSON on stdin, updates the file, and POSTs to the loopback port. It prints nothing on stdout.
-
-Claude Code, in `~/.claude/settings.json` (add these next to any hooks you already have):
-
-```json
-{
-  "hooks": {
-    "UserPromptSubmit": [
-      {"hooks": [{"type": "command", "command": "python3 \"$HOME/Library/Application Support/Notch/notch-agent-hook.py\" --agent claude --name \"Claude Code\" --state working"}]}
-    ],
-    "PreToolUse": [
-      {"hooks": [{"type": "command", "command": "python3 \"$HOME/Library/Application Support/Notch/notch-agent-hook.py\" --agent claude --name \"Claude Code\" --state working"}]}
-    ],
-    "Notification": [
-      {"hooks": [{"type": "command", "command": "python3 \"$HOME/Library/Application Support/Notch/notch-agent-hook.py\" --agent claude --name \"Claude Code\" --state waiting"}]}
-    ],
-    "Stop": [
-      {"hooks": [{"type": "command", "command": "python3 \"$HOME/Library/Application Support/Notch/notch-agent-hook.py\" --agent claude --name \"Claude Code\" --state done"}]}
-    ]
-  }
-}
-```
-
-`Notification` is Claude Code's "needs you" event (permission or input). `Stop` is the turn finishing. Hook names follow [Claude Code's hook guide](https://code.claude.com/docs/en/hooks-guide).
-
-Cursor, in `~/.cursor/hooks.json` (this file is not read by cloud agents; those only see a project's `.cursor/hooks.json`):
-
-```json
-{
-  "version": 1,
-  "hooks": {
-    "beforeSubmitPrompt": [
-      {"command": "python3 \"/Users/YOU/Library/Application Support/Notch/notch-agent-hook.py\" --agent cursor --name \"Cursor\" --state working"}
-    ],
-    "preToolUse": [
-      {"command": "python3 \"/Users/YOU/Library/Application Support/Notch/notch-agent-hook.py\" --agent cursor --name \"Cursor\" --state working"}
-    ],
-    "beforeReadFile": [
-      {"command": "python3 \"/Users/YOU/Library/Application Support/Notch/notch-agent-hook.py\" --agent cursor --name \"Cursor\" --state working"}
-    ],
-    "stop": [
-      {"command": "python3 \"/Users/YOU/Library/Application Support/Notch/notch-agent-hook.py\" --agent cursor --name \"Cursor\" --state done"}
-    ]
-  }
-}
-```
-
-Cursor's documented hooks do not include a separate "waiting for approval" event. `stop` is done, and the tool hooks are working. To mark Cursor as waiting, POST `state: "waiting"` yourself, or add the same command on a hook you know fires for that prompt. Hook names follow [Cursor's hook docs](https://cursor.com/docs/hooks).
-
-Any other local agent can POST the same JSON. Replace `YOU` with your home directory. Two sessions stay separate because the hook appends the session id to the agent id.
+The tab refreshes about every 10 seconds. It does not keep a live event stream, and it does not sync this Mac's calendar.
 
 ### Prayer times
 
@@ -194,7 +126,7 @@ One domain per line. Wildcards are not accepted. The starting list is Instagram,
 Tested on this Linux checkout, without Xcode:
 
 - `python3 boringNotch/Personal/notch-focus-helper.py self-test` checks domain rejection (newlines, wildcards, single labels), hosts-block insert and exact removal, private-address rejection, pf rule text, a crafted DNS packet, and a live lookup of `example.com`.
-- `python3 boringNotch/Personal/notch-agent-hook.py --self-test` checks that a Read event stores the file, a shell command's text is not stored, and a later `done` event keeps the context.
+- The HQ grouping tests check section order, the needs-you count, and the JSON for create, complete, answer, and approve.
 
 Not tested, because this machine cannot build or run the macOS app:
 
@@ -205,9 +137,8 @@ On your Mac:
 
 ```bash
 python3 boringNotch/Personal/notch-focus-helper.py self-test
-python3 boringNotch/Personal/notch-agent-hook.py --self-test
 swiftc boringNotch/Personal/PrayerMath.swift boringNotch/Personal/HQTaskParse.swift \
-  boringNotch/Personal/PrayerPlan.swift boringNotch/Personal/AgentFeed.swift \
+  boringNotch/Personal/PrayerPlan.swift boringNotch/Personal/HQBoard.swift \
   boringNotch/Personal/FocusRules.swift boringNotch/Personal/LocalSecretFile.swift \
   scripts/personal-logic-tests.swift -o /tmp/personal-logic-tests && /tmp/personal-logic-tests
 ```

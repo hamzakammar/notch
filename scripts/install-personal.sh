@@ -152,7 +152,7 @@ if [[ ! -d "$app" ]]; then
     app="$found"
 fi
 
-for helper in notch-focus-helper.py notch-agent-hook.py; do
+for helper in notch-focus-helper.py; do
     if [[ ! -f "$app/Contents/Resources/$helper" ]]; then
         echo "The build finished, but $helper was not copied into the app." >&2
         echo "The Copy personal scripts build phase should still run under xcodebuild." >&2

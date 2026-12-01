@@ -412,9 +412,6 @@ struct ContentView: View {
               .zIndex(2)
             if vm.notchState == .open {
                 VStack(spacing: 0) {
-                    if coordinator.currentView != .today {
-                        ContextPeekStrip()
-                    }
                     switch coordinator.currentView {
                     case .home:
                         NotchHomeView(albumArtNamespace: albumArtNamespace)
@@ -424,6 +421,8 @@ struct ContentView: View {
                         MixerList()
                     case .today:
                         TodayView()
+                    case .hq:
+                        HQBoardView()
                     }
                 }
                 .transition(

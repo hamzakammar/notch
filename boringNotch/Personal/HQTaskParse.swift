@@ -67,9 +67,31 @@ enum HQAPI {
         }
         return components.url
     }
+
+    /// Origin for the other HQ routes. A saved `/api/views/today` URL is stripped back to the host.
+    static func origin(base raw: String) -> URL? {
+        guard let today = todayURL(base: raw),
+              var components = URLComponents(url: today, resolvingAgainstBaseURL: false)
+        else { return nil }
+        if components.path.hasSuffix(todayPath) {
+            components.path.removeLast(todayPath.count)
+            if components.path.isEmpty {
+                components.path = "/"
+            }
+        }
+        components.query = nil
+        components.fragment = nil
+        return components.url
+    }
 }
 
 enum HQTaskParse {
+    static func isoString(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter.string(from: date)
+    }
+
     static func readToday(_ data: Data, now: Date = Date()) -> HQTodayRead {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let tasks = root["tasks"] as? [Any]

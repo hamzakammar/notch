@@ -28,12 +28,12 @@ final class PersonalCoordinator: ObservableObject {
         guard !started else { return }
         started = true
         PersonalNotifier.requestAccess()
-        AgentStatusService.shared.start()
+        HQBoardService.shared.start()
         PrayerTimesService.shared.start()
         HQDeadlineService.shared.start()
         observeSettings()
         for service in [
-            AgentStatusService.shared.objectWillChange,
+            HQBoardService.shared.objectWillChange,
             PrayerTimesService.shared.objectWillChange,
             HQDeadlineService.shared.objectWillChange,
             FocusModeService.shared.objectWillChange
@@ -45,7 +45,7 @@ final class PersonalCoordinator: ObservableObject {
     }
 
     func stop() {
-        AgentStatusService.shared.stop()
+        HQBoardService.shared.stop()
         PrayerTimesService.shared.stop()
         HQDeadlineService.shared.stop()
     }
@@ -66,10 +66,8 @@ final class PersonalCoordinator: ObservableObject {
         if Defaults[.focusModeEnabled], FocusModeService.shared.active, let ends = FocusModeService.shared.endsAt {
             return ClosedStatusLine(icon: "moon.fill", text: "Focus \(PrayerMath.countdown(ends.timeIntervalSince(now)))", urgent: true)
         }
-        if Defaults[.agentStatusEnabled],
-           let waiting = AgentStatusService.shared.agents.first(where: { $0.state == "waiting" && now.timeIntervalSince($0.updatedAt) < 6 * 3600 }) {
-            let detail = waiting.summary.isEmpty ? "needs you" : waiting.summary
-            return ClosedStatusLine(icon: "person.fill.questionmark", text: "\(waiting.name) · \(detail)", urgent: true)
+        if Defaults[.showHQTab], let count = HQBoard.closedCount(HQBoardService.shared.needsYou) {
+            return ClosedStatusLine(icon: "person.fill.questionmark", text: count, urgent: true)
         }
         if Defaults[.prayerTimesEnabled], Defaults[.jumuahReminderEnabled], let at = PrayerTimesService.shared.jumuahAt {
             let until = at.timeIntervalSince(now)
@@ -81,11 +79,6 @@ final class PersonalCoordinator: ObservableObject {
         if Defaults[.hqDeadlineEnabled], let task = HQDeadlineService.shared.task {
             let when = task.deadline.map { deadlineText($0, now: now) } ?? "no deadline"
             return ClosedStatusLine(icon: "checklist", text: "\(task.title) · \(when)", urgent: false)
-        }
-        if Defaults[.agentStatusEnabled],
-           let working = AgentStatusService.shared.agents.first(where: { $0.state == "working" && now.timeIntervalSince($0.updatedAt) < 2 * 3600 }) {
-            let text = working.summary.isEmpty ? working.name : "\(working.name) · \(working.summary)"
-            return ClosedStatusLine(icon: "ellipsis.circle.fill", text: text, urgent: false)
         }
         return nil
     }
@@ -111,11 +104,8 @@ final class PersonalCoordinator: ObservableObject {
     }
 
     private func observeSettings() {
-        Defaults.publisher(.agentStatusEnabled).sink { [weak self] _ in
-            Task { @MainActor in self?.restartAgents() }
-        }.store(in: &cancellables)
-        Defaults.publisher(.agentStatusPort).sink { [weak self] _ in
-            Task { @MainActor in self?.restartAgents() }
+        Defaults.publisher(.showHQTab).sink { _ in
+            Task { @MainActor in HQBoardService.shared.start() }
         }.store(in: &cancellables)
         Defaults.publisher(.prayerTimesEnabled).sink { _ in
             Task { @MainActor in PrayerTimesService.shared.start() }
@@ -132,9 +122,5 @@ final class PersonalCoordinator: ObservableObject {
         Defaults.publisher(.hqDeadlineEnabled).sink { _ in
             Task { @MainActor in HQDeadlineService.shared.start() }
         }.store(in: &cancellables)
-    }
-
-    private func restartAgents() {
-        AgentStatusService.shared.start()
     }
 }
