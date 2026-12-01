@@ -34,6 +34,10 @@ enum FocusHelperSession {
         send(["cmd": "clear"])
     }
 
+    static func status() -> Reply {
+        send(["cmd": "status"])
+    }
+
     static func send(_ fields: [String: Any]) -> Reply {
         guard let token = readToken() else {
             return Reply(ok: false, error: "Focus helper is not installed.", missing: true)

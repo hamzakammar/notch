@@ -8,6 +8,14 @@ private func expect(_ condition: Bool, _ message: String) {
     }
 }
 
+@main
+enum PersonalLogicTests {
+    static func main() {
+        run()
+    }
+}
+
+private func run() {
 let calendarJSON = """
 {"code":200,"data":[{"timings":{"Fajr":"06:09 (EST)","Sunrise":"07:34 (EST)","Dhuhr":"12:11 (EST)","Asr":"14:29 (EST)","Maghrib":"16:47 (EST)","Isha":"18:12 (EST)"},"date":{"gregorian":{"date":"30-11-2026"}},"meta":{"timezone":"America/Toronto","latitude":43.4516}}]}
 """.data(using: .utf8)!
@@ -88,4 +96,5 @@ if failures.isEmpty {
         print(" - \(failure)")
     }
     exit(1)
+}
 }
