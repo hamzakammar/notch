@@ -23,11 +23,25 @@ struct ContentView: View {
     @ObservedObject var batteryModel = BatteryStatusViewModel.shared
     @ObservedObject var brightnessManager = BrightnessManager.shared
     @ObservedObject var volumeManager = VolumeManager.shared
+    @ObservedObject var personal = PersonalCoordinator.shared
+    @ObservedObject var prayer = PrayerTimesService.shared
+    @State private var prayerCloseTask: Task<Void, Never>?
     @State private var hoverTask: Task<Void, Never>?
     @State private var isHovering: Bool = false
     @State private var anyDropDebounceTask: Task<Void, Never>?
 
     @State private var gestureProgress: CGFloat = .zero
+    /// Stays at the larger HQ size until the shrink animation finishes, so the shape is not clipped on the way down.
+    @State private var heldCeiling: CGSize = windowSize
+    @State private var ceilingTask: Task<Void, Never>?
+
+    private var layoutCeiling: CGSize {
+        let live = ceiling(for: vm.notchSize, state: vm.notchState)
+        return CGSize(
+            width: max(live.width, heldCeiling.width),
+            height: max(live.height, heldCeiling.height)
+        )
+    }
 
     @State private var haptics: Bool = false
 
@@ -65,6 +79,9 @@ struct ContentView: View {
             && vm.notchState == .closed && Defaults[.showPowerStatusNotifications]
         {
             chinWidth = 640
+        } else if personalUrgentStatus || personalIdleStatus {
+            // Focus, agents, prayer and HQ stay inside the closed notch.
+            chinWidth = vm.closedNotchSize.width
         } else if (!coordinator.expandingView.show || coordinator.expandingView.type == .music)
             && vm.notchState == .closed && (musicManager.isPlaying || !musicManager.isPlayerIdle)
             && coordinator.musicLiveActivityEnabled && !vm.hideOnClosed
@@ -78,6 +95,55 @@ struct ContentView: View {
         }
 
         return chinWidth
+    }
+
+    /// Prayer, focus, a waiting agent, and a close Jumu'ah replace the music line.
+    /// The chin width stays at the closed notch while these are showing.
+    private var personalUrgentStatus: Bool {
+        vm.notchState == .closed && !vm.hideOnClosed && personal.closedLine?.urgent == true
+    }
+
+    /// Prayer, HQ and a working agent show when the notch is otherwise idle.
+    private var personalIdleStatus: Bool {
+        guard vm.notchState == .closed, !vm.hideOnClosed, personal.closedLine?.urgent != true, personal.closedLine != nil else {
+            return false
+        }
+        let music = (!coordinator.expandingView.show || coordinator.expandingView.type == .music)
+            && (musicManager.isPlaying || !musicManager.isPlayerIdle)
+            && coordinator.musicLiveActivityEnabled
+        return !music
+    }
+
+    /// Color and pulse only. It is drawn inside the notch shape, so the closed notch does not grow.
+    @ViewBuilder
+    private var prayerPulse: some View {
+        if let attention = prayer.attention {
+            TimelineView(.periodic(from: .now, by: 0.7)) { context in
+                let on = Int(context.date.timeIntervalSinceReferenceDate / 0.7) % 2 == 0
+                let color: Color = attention.kind == .adhan ? .green : .orange
+                currentNotchShape
+                    .fill(color.opacity(on ? 0.55 : 0.16))
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private func openForPrayer(_ key: String?) {
+        guard let key, prayer.consumeOpen(key) else { return }
+        if Defaults[.showTodayTab] {
+            coordinator.currentView = .today
+        }
+        vm.open()
+        prayerCloseTask?.cancel()
+        prayerCloseTask = Task {
+            try? await Task.sleep(for: .seconds(8))
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                if !isHovering, vm.notchState == .open {
+                    vm.close()
+                }
+            }
+        }
     }
 
     var body: some View {
@@ -102,6 +168,9 @@ struct ContentView: View {
                     .padding([.horizontal, .bottom], vm.notchState == .open ? 12 : 0)
                     .background(.black)
                     .clipShape(currentNotchShape)
+                    .overlay {
+                        prayerPulse
+                    }
                     .overlay(alignment: .top) {
                         Rectangle()
                             .fill(.black)
@@ -118,13 +187,17 @@ struct ContentView: View {
                     )
                 
                 mainLayout
-                    .frame(height: vm.notchState == .open ? vm.notchSize.height : nil)
+                    .frame(
+                        width: vm.notchState == .open ? vm.notchSize.width : nil,
+                        height: vm.notchState == .open ? vm.notchSize.height : nil
+                    )
                     .conditionalModifier(true) { view in
                         let openAnimation = Animation.spring(response: 0.42, dampingFraction: 0.8, blendDuration: 0)
                         let closeAnimation = Animation.spring(response: 0.45, dampingFraction: 1.0, blendDuration: 0)
                         
                         return view
                             .animation(vm.notchState == .open ? openAnimation : closeAnimation, value: vm.notchState)
+                            .animation(openAnimation, value: vm.notchSize)
                             .animation(.smooth, value: gestureProgress)
                     }
                     .contentShape(Rectangle())
@@ -160,7 +233,24 @@ struct ContentView: View {
                             }
                         }
                     }
+                    .onChange(of: prayer.attention?.key) { _, key in
+                        openForPrayer(key)
+                    }
+                    .onChange(of: coordinator.currentView) { _, view in
+                        guard vm.notchState == .open else { return }
+                        let next = openSize(for: view, screenUUID: vm.screenUUID)
+                        guard next != vm.notchSize else { return }
+                        withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) {
+                            vm.notchSize = next
+                        }
+                    }
+                    .onChange(of: vm.notchSize) { _, size in
+                        updateLayoutCeiling(for: size, state: vm.notchState)
+                        NotchWindowFit.sync(state: vm.notchState, notchSize: size)
+                    }
                     .onChange(of: vm.notchState) { _, newState in
+                        updateLayoutCeiling(for: vm.notchSize, state: newState)
+                        NotchWindowFit.sync(state: newState, notchSize: vm.notchSize)
                         if newState == .closed && isHovering {
                             withAnimation {
                                 isHovering = false
@@ -189,6 +279,9 @@ struct ContentView: View {
                             }
                         }
                         .keyboardShortcut(KeyEquivalent(","), modifiers: .command)
+                        Button("Quit") {
+                            NSApp.terminate(nil)
+                        }
                         //                    Button("Edit") { // Doesnt work....
                         //                        let dn = DynamicNotch(content: EditPanelView())
                         //                        dn.toggle()
@@ -203,7 +296,7 @@ struct ContentView: View {
             }
         }
         .padding(.bottom, 8)
-        .frame(maxWidth: windowSize.width, maxHeight: windowSize.height, alignment: .top)
+        .frame(maxWidth: layoutCeiling.width, maxHeight: layoutCeiling.height, alignment: .top)
         .compositingGroup()
         .scaleEffect(
             x: gestureScale,
@@ -287,9 +380,13 @@ struct ContentView: View {
                       } else if coordinator.sneakPeek.show && Defaults[.inlineHUD] && (coordinator.sneakPeek.type != .music) && (coordinator.sneakPeek.type != .battery) && vm.notchState == .closed {
                           InlineHUD(type: $coordinator.sneakPeek.type, value: $coordinator.sneakPeek.value, icon: $coordinator.sneakPeek.icon, hoverAnimation: $isHovering, gestureProgress: $gestureProgress)
                               .transition(.opacity)
+                      } else if personalUrgentStatus {
+                          PersonalClosedStatus()
                       } else if (!coordinator.expandingView.show || coordinator.expandingView.type == .music) && vm.notchState == .closed && (musicManager.isPlaying || !musicManager.isPlayerIdle) && coordinator.musicLiveActivityEnabled && !vm.hideOnClosed {
                           MusicLiveActivity()
                               .frame(alignment: .center)
+                      } else if personalIdleStatus {
+                          PersonalClosedStatus()
                       } else if !coordinator.expandingView.show && vm.notchState == .closed && (!musicManager.isPlaying && musicManager.isPlayerIdle) && Defaults[.showNotHumanFace] && !vm.hideOnClosed  {
                           BoringFaceAnimation()
                        } else if vm.notchState == .open {
@@ -343,7 +440,7 @@ struct ContentView: View {
               }
               .zIndex(2)
             if vm.notchState == .open {
-                VStack {
+                VStack(spacing: 0) {
                     switch coordinator.currentView {
                     case .home:
                         NotchHomeView(albumArtNamespace: albumArtNamespace)
@@ -351,8 +448,13 @@ struct ContentView: View {
                         ShelfView()
                     case .mixer:
                         MixerList()
+                    case .today:
+                        TodayView()
+                    case .hq:
+                        HQBoardView()
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .transition(
                     .scale(scale: 0.8, anchor: .top)
                     .combined(with: .opacity)
@@ -501,6 +603,29 @@ struct ContentView: View {
         }
         } else {
             EmptyView()
+        }
+    }
+
+    private func ceiling(for size: CGSize, state: NotchState) -> CGSize {
+        let expanded = state == .open && (size.width > openNotchSize.width + 0.5 || size.height > openNotchSize.height + 0.5)
+        if expanded {
+            return CGSize(width: size.width, height: size.height + shadowPadding)
+        }
+        return windowSize
+    }
+
+    private func updateLayoutCeiling(for size: CGSize, state: NotchState) {
+        let next = ceiling(for: size, state: state)
+        let growing = next.width > heldCeiling.width + 0.5 || next.height > heldCeiling.height + 0.5
+        ceilingTask?.cancel()
+        if growing {
+            heldCeiling = next
+            return
+        }
+        ceilingTask = Task {
+            try? await Task.sleep(for: .milliseconds(850))
+            guard !Task.isCancelled else { return }
+            heldCeiling = ceiling(for: vm.notchSize, state: vm.notchState)
         }
     }
 

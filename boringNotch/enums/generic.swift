@@ -28,6 +28,8 @@ public enum NotchViews {
     case home
     case shelf
     case mixer
+    case today
+    case hq
 }
 
 enum SettingsEnum {

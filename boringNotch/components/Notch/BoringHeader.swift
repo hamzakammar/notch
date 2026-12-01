@@ -12,6 +12,8 @@ struct BoringHeader: View {
     @EnvironmentObject var vm: BoringViewModel
     @ObservedObject var batteryModel = BatteryStatusViewModel.shared
     @ObservedObject var coordinator = BoringViewCoordinator.shared
+    @ObservedObject var focus = FocusModeService.shared
+    @Default(.focusModeEnabled) private var focusEnabled
     var body: some View {
         HStack(spacing: 0) {
             HStack {
@@ -52,6 +54,23 @@ struct BoringHeader: View {
                                     }
                             }
                             .buttonStyle(PlainButtonStyle())
+                        }
+                        if focusEnabled {
+                            Button(action: {
+                                focus.toggle()
+                            }) {
+                                Capsule()
+                                    .fill(.black)
+                                    .frame(width: 30, height: 30)
+                                    .overlay {
+                                        Image(systemName: focus.active ? "moon.fill" : "moon")
+                                            .foregroundColor(.white)
+                                            .padding()
+                                            .imageScale(.medium)
+                                    }
+                            }
+                            .buttonStyle(PlainButtonStyle())
+                            .help(focus.active ? "End focus" : "Start focus")
                         }
                         if Defaults[.settingsIconInNotch] {
                             Button(action: {

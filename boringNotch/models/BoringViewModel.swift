@@ -145,7 +145,7 @@ class BoringViewModel: NSObject, ObservableObject {
 
         case .denied, .restricted:
             DispatchQueue.main.async {
-                NSApp.setActivationPolicy(.regular)
+                NSApp.setActivationPolicy(.accessory)
                 NSApp.activate(ignoringOtherApps: true)
 
                 let alert = NSAlert()
@@ -190,7 +190,7 @@ class BoringViewModel: NSObject, ObservableObject {
     }
 
     func open() {
-        self.notchSize = openNotchSize
+        self.notchSize = openSize(for: coordinator.currentView, screenUUID: screenUUID)
         self.notchState = .open
         
         // Force music information update when notch is opened

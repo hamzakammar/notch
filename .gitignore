@@ -25,6 +25,7 @@ Carthage/Build/
 
 # Derived data
 DerivedData/
+xbuild/
 
 # Build output
 build/
@@ -52,4 +53,8 @@ build/
 *.ipa
 *.xcarchive
 *.dSYM
+
+# The terminal install needs this shared scheme while Xcode is closed.
+!boringNotch.xcodeproj/xcshareddata/xcschemes/
+!boringNotch.xcodeproj/xcshareddata/xcschemes/*.xcscheme
 
