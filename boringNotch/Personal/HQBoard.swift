@@ -197,7 +197,7 @@ enum HQBoard {
         }
         add(.today, "Today", todayTasks)
         add(.waiting, "Waiting on you", waiting)
-        add(.working, "Agents working on", working)
+        add(.working, "Agents working", working)
         add(.upNext, "Up next", ready)
         add(.inbox, "Inbox", inbox)
         return sections

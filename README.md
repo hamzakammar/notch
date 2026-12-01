@@ -63,9 +63,9 @@ The open notch shows one prayer: `Asr in 28m`, or `Asr 2:29 · free at 3:10` whe
 
 ### HQ tab
 
-The HQ tab is the task list from the HQ note, inside the notch. Turn it on under **Settings → Personal**. It uses the HQ server and API key already saved for the deadline (default `https://hq.hamzaammar.ca`). Choosing HQ opens the notch wider and taller (about 720×480, smaller if the screen is) so the list can scroll; the other tabs stay the normal open size, and the closed notch stays the real notch width. The tab uses HQ's dark colors, type sizes, and capsule buttons.
+The HQ tab is the task list from the HQ note, inside the notch. Turn it on under **Settings → Personal**. It uses the HQ server and API key already saved for the deadline (default `https://hq.hamzaammar.ca`). Choosing HQ opens the notch wider and taller (about 720×480, smaller if the screen is) so the list can scroll; the other tabs stay the normal open size, and the closed notch stays the real notch width. The tab is the HQ Mac note: the same warm paper, ink, gold accent, rows, checkbox, and to-dos / scratch switch.
 
-The list follows HQ's briefing: Today, Waiting on you, Agents working on, Up next, then Inbox. Empty sections stay hidden. The header counts open tasks and how many need you (blocked or in review). The closed notch shows only that count, such as `2 need you`, and only when it is not already showing a prayer or focus cue. It stays inside the normal closed width.
+The list follows the HQ Mac note: Today, Waiting on you, Agents working, Up next, then Inbox. Empty sections stay hidden. The header counts open tasks and how many need you (blocked or in review). The closed notch shows only that count, such as `2 need you`, and only when it is not already showing a prayer or focus cue. It stays inside the normal closed width.
 
 From the tab you can add a task to the Inbox or send it straight to an agent, mark a task done, send an Inbox task to an agent, answer a blocked task, and approve or reject a pending approval. A task title opens that task on the HQ site. The briefing text is under **Briefing**. The next calendar commitment is the line under the add field. Scratch is typed on the tab and stays on this Mac.
 
