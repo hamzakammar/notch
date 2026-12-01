@@ -911,18 +911,21 @@
 /* Begin PBXShellScriptBuildPhase section */
 		A7E3C91D2F4D4E6A9B1C0D24 /* Copy personal scripts */ = {
 			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
 			files = (
 			);
 			inputPaths = (
+				"$(SRCROOT)/boringNotch/Personal/notch-focus-helper.py",
+				"$(SRCROOT)/boringNotch/Personal/notch-agent-hook.py",
 			);
 			name = "Copy personal scripts";
 			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/notch-focus-helper.py",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/notch-agent-hook.py",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "mkdir -p \"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}\"\ncp \"${SRCROOT}/boringNotch/Personal/notch-focus-helper.py\" \"${SRCROOT}/boringNotch/Personal/notch-agent-hook.py\" \"${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/\"\n";
+			shellScript = "set -e\n# Copy Bundle Resources runs first and creates this directory. The sandbox only allows the declared inputs and outputs.\n/bin/cp \"${SCRIPT_INPUT_FILE_0}\" \"${SCRIPT_OUTPUT_FILE_0}\"\n/bin/cp \"${SCRIPT_INPUT_FILE_1}\" \"${SCRIPT_OUTPUT_FILE_1}\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
