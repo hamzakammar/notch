@@ -89,11 +89,29 @@ struct TodayView: View {
                         .foregroundStyle(.white)
                 }
             }
+            if Defaults[.prayerBreakSlotEnabled] {
+                ForEach(Array(prayer.breaks.enumerated()), id: \.offset) { _, slot in
+                    Text(PrayerPlan.breakLine(slot, calendar: Calendar.current))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+            }
             if !prayer.todayLine.isEmpty {
                 Text(prayer.todayLine)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
+            }
+            ForEach(prayer.windows, id: \.adhan) { window in
+                if window.adhan <= Date() {
+                    Button(prayer.isPrayed(window.name) ? "\(window.name) prayed" : "Prayed \(window.name)") {
+                        prayer.markPrayed(window.name)
+                    }
+                    .buttonStyle(.plain)
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.85))
+                }
             }
             if let jumuah = prayer.jumuahAt {
                 Text("Jumu'ah \(jumuah.formatted(date: .omitted, time: .shortened))")

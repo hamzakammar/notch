@@ -23,6 +23,8 @@ struct PersonalSettings: View {
     @Default(.jumuahReminderEnabled) private var jumuahReminderEnabled
     @Default(.jumuahTime) private var jumuahTime
     @Default(.jumuahLeadMinutes) private var jumuahLeadMinutes
+    @Default(.prayerClosedLeadMinutes) private var prayerClosedLeadMinutes
+    @Default(.prayerNudgeLeadMinutes) private var prayerNudgeLeadMinutes
     @Default(.hqDeadlineEnabled) private var hqDeadlineEnabled
     @Default(.hqEndpoint) private var hqEndpoint
     @Default(.hqRefreshMinutes) private var hqRefreshMinutes
@@ -102,6 +104,36 @@ struct PersonalSettings: View {
                     timeField("Maghrib", key: \.maghrib)
                     timeField("Isha", key: \.isha)
                 }
+                Defaults.Toggle(key: .prayerBreakSlotEnabled) {
+                    Text("Show a free slot to pray")
+                }
+                Text("Uses today's HQ blocks, events, and tasks. Example: Pray Asr at 3:40, free until 4:10. With no HQ times, it shows the adhan.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Defaults.Toggle(key: .prayerClosedCountdownEnabled) {
+                    Text("Countdown on the closed notch")
+                }
+                Stepper(value: $prayerClosedLeadMinutes, in: 1...120) {
+                    Text("Last \(prayerClosedLeadMinutes) min before adhan")
+                }
+                Text("Also shows while a prayer window is closing. The closed notch stays its normal width.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Defaults.Toggle(key: .prayerAttentionEnabled) {
+                    Text("Pulse the notch at prayer time")
+                }
+                Text("Color, pulse, and a short auto-open. No sound. Focus keeps running.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Defaults.Toggle(key: .prayerNudgeEnabled) {
+                    Text("Nudge if a prayer was not marked")
+                }
+                Stepper(value: $prayerNudgeLeadMinutes, in: 1...120) {
+                    Text("When \(prayerNudgeLeadMinutes) min are left in the window")
+                }
+                Text("Tap Prayed on the Today tab. If it is still untapped, the notch pulses and opens. No sound.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Defaults.Toggle(key: .jumuahReminderEnabled) {
                     Text("Jumu'ah reminder on Fridays")
                 }

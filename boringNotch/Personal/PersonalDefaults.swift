@@ -44,6 +44,8 @@ enum PrayerCalculationMethod: Int, CaseIterable, Identifiable, Defaults.Serializ
     }
 }
 
+extension PrayerLog: Defaults.Serializable {}
+
 struct ManualPrayerTimes: Codable, Hashable, Defaults.Serializable {
     var fajr: String
     var sunrise: String
@@ -75,6 +77,17 @@ extension Defaults.Keys {
     /// A placeholder. Set this to the masjid's Jumu'ah time.
     static let jumuahTime = Key<String>("jumuahTime", default: "13:30")
     static let jumuahLeadMinutes = Key<Int>("jumuahLeadMinutes", default: 30)
+    /// "Pray Asr at 3:40, free until 4:10" from HQ's Today schedule.
+    static let prayerBreakSlotEnabled = Key<Bool>("prayerBreakSlotEnabled", default: true)
+    /// Short countdown on the closed notch. It does not widen the notch.
+    static let prayerClosedCountdownEnabled = Key<Bool>("prayerClosedCountdownEnabled", default: true)
+    static let prayerClosedLeadMinutes = Key<Int>("prayerClosedLeadMinutes", default: 15)
+    /// Color, pulse, and a brief auto-open at adhan. No sound.
+    static let prayerAttentionEnabled = Key<Bool>("prayerAttentionEnabled", default: true)
+    /// Pulse and auto-open when a prayer window is about to close and Prayed was not tapped.
+    static let prayerNudgeEnabled = Key<Bool>("prayerNudgeEnabled", default: true)
+    static let prayerNudgeLeadMinutes = Key<Int>("prayerNudgeLeadMinutes", default: 20)
+    static let prayerLog = Key<PrayerLog>("prayerLog", default: .empty)
 
     static let hqDeadlineEnabled = Key<Bool>("hqDeadlineEnabled", default: true)
     /// HQ server. The app requests /api/views/today on this origin.

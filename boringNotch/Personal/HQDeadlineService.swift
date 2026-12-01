@@ -19,6 +19,9 @@ final class HQDeadlineService: ObservableObject {
     @Published private(set) var upcomingLine: String?
     @Published private(set) var line = "Save your HQ API key in Settings"
     @Published private(set) var usingCache = false
+    /// Timed blocks, events, and tasks from the last Today payload.
+    @Published private(set) var scheduleBusy: [ScheduleSpan] = []
+    @Published private(set) var scheduleLoaded = false
 
     private var timer: Timer?
     private var taskInFlight: Task<Void, Never>?
@@ -91,7 +94,12 @@ final class HQDeadlineService: ObservableObject {
                 upcomingLine = snapshot.upcoming.map { self.scheduleLine($0) }
                 usingCache = false
                 line = snapshot.task == nil ? "Nothing in Today" : "From HQ"
+                if let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    scheduleBusy = PrayerPlan.busySpans(in: root)
+                    scheduleLoaded = PrayerPlan.hasSchedule(in: root)
+                }
                 saveCache(snapshot.task)
+                PrayerTimesService.shared.recompute()
             }
         } catch {
             if task != nil {

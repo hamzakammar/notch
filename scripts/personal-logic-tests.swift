@@ -88,6 +88,50 @@ expect(PrayerMath.countdown(45) == "45s", "seconds")
 expect(PrayerMath.countdown(90) == "1m", "minutes")
 expect(PrayerMath.countdown(3700) == "1h 1m", "hours")
 
+var slotCalendar = Calendar(identifier: .gregorian)
+slotCalendar.timeZone = TimeZone(identifier: "America/Toronto")!
+let slotDay = slotCalendar.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 12))!
+let slotToday = PrayerDay(
+    fajr: PrayerClock(hour: 6, minute: 9),
+    sunrise: PrayerClock(hour: 7, minute: 34),
+    dhuhr: PrayerClock(hour: 12, minute: 11),
+    asr: PrayerClock(hour: 15, minute: 15),
+    maghrib: PrayerClock(hour: 17, minute: 0),
+    isha: PrayerClock(hour: 18, minute: 20)
+)
+let slotWindows = PrayerPlan.windows(today: slotToday, tomorrowFajr: PrayerClock(hour: 6, minute: 10), on: slotDay, calendar: slotCalendar)
+let asrWindow = slotWindows.first { $0.name == "Asr" }!
+let busyJSON = """
+{"blocks":[{"title":"Deep work","start":"2026-12-01T20:15:00Z","end":"2026-12-01T20:40:00Z"}],"events":[{"name":"Call","start":"2026-12-01T21:10:00Z","end":"2026-12-01T22:00:00Z"}],"tasks":[{"title":"Send the note","deadline":"2026-12-01T17:00:00Z"}]}
+""".data(using: .utf8)!
+let busyRoot = try! JSONSerialization.jsonObject(with: busyJSON) as! [String: Any]
+let busy = PrayerPlan.busySpans(in: busyRoot)
+expect(PrayerPlan.hasSchedule(in: busyRoot), "hq schedule")
+expect(busy.contains { $0.start == ISO8601DateFormatter().date(from: "2026-12-01T16:45:00Z")! }, "task before deadline")
+let asrSlot = PrayerPlan.breakSlot(window: asrWindow, busy: busy, hasSchedule: true)
+expect(PrayerPlan.breakLine(asrSlot, calendar: slotCalendar) == "Pray Asr at 3:40, free until 4:10", "asr gap \(PrayerPlan.breakLine(asrSlot, calendar: slotCalendar))")
+let fallback = PrayerPlan.breakSlot(window: asrWindow, busy: [], hasSchedule: false)
+expect(fallback.fellBackToAdhan && fallback.freeUntil == nil, "adhan fallback")
+expect(PrayerPlan.breakLine(fallback, calendar: slotCalendar) == "Pray Asr at 3:15", "fallback line")
+
+let fifteen = TimeInterval(15 * 60)
+let twenty = TimeInterval(20 * 60)
+let before = slotCalendar.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 15, minute: 5))!
+expect(PrayerPlan.closedCue(windows: slotWindows, now: before, lead: fifteen, closing: twenty, prayed: []) == .beforeAdhan(name: "Asr", at: asrWindow.adhan), "15 min cue")
+let tooEarly = slotCalendar.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 14, minute: 0))!
+expect(PrayerPlan.closedCue(windows: slotWindows, now: tooEarly, lead: fifteen, closing: twenty, prayed: []) == nil, "no early cue")
+let closingNow = slotCalendar.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 16, minute: 40))!
+expect(PrayerPlan.closedCue(windows: slotWindows, now: closingNow, lead: fifteen, closing: twenty, prayed: []) == .windowClosing(name: "Asr", ends: asrWindow.ends), "window closing")
+expect(PrayerPlan.closedCue(windows: slotWindows, now: closingNow, lead: fifteen, closing: twenty, prayed: ["Asr"]) == nil, "prayed skips nudge cue")
+let atAdhan = asrWindow.adhan.addingTimeInterval(30)
+expect(PrayerPlan.attention(windows: slotWindows, now: atAdhan, dayKey: "2026-12-01", prayed: [], adhanAlerts: true, nudge: true, closing: twenty)?.kind == .adhan, "adhan pulse")
+expect(PrayerPlan.attention(windows: slotWindows, now: atAdhan, dayKey: "2026-12-01", prayed: ["Asr"], adhanAlerts: true, nudge: true, closing: twenty) == nil, "prayed quiets adhan")
+expect(PrayerPlan.attention(windows: slotWindows, now: closingNow, dayKey: "2026-12-01", prayed: [], adhanAlerts: true, nudge: true, closing: twenty)?.kind == .closing, "closing pulse")
+expect(PrayerPlan.attention(windows: slotWindows, now: atAdhan, dayKey: "2026-12-01", prayed: [], adhanAlerts: false, nudge: false, closing: twenty) == nil, "visual toggles off")
+let marked = PrayerLog.empty.marking("Asr", on: "2026-12-01")
+expect(marked.contains("Asr", on: "2026-12-01"), "prayed log")
+expect(!marked.contains("Asr", on: "2026-12-02"), "prayed is per day")
+
 let secretURL = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
     .appendingPathComponent("notch-secret-\(UUID().uuidString)")
 do {

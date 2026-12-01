@@ -31,7 +31,29 @@ Open `boringNotch.xcodeproj` in Xcode and run the `boringNotch` scheme. The pers
 
 ## Personal features
 
-Each one has a switch under **Settings → Personal**. The **Today** tab in the notch holds the detail. The closed notch stays its normal width. A short status can sit in that footprint (focus, an agent that needs you, or a close Jumu'ah first; otherwise the next salah, the HQ task, or an agent that is working). It does not grow into the menu bar.
+Build and install without opening Xcode. Xcode has to be installed, and it can stay closed. If `xcodebuild` says only the Command Line Tools are selected, point it at Xcode once:
+
+```bash
+sudo xcode-select -s /Applications/Xcode.app
+```
+
+Then, from this repo:
+
+```bash
+./scripts/install-personal.sh
+```
+
+That builds the Release app, ad-hoc signs it (no "Notch Local Signing" certificate), quits a running Notch, and copies `Notch.app` to `/Applications` (or `~/Applications` if that folder is not writable). After a `git pull`, run the same command again. Add `--login` to register a login item:
+
+```bash
+./scripts/install-personal.sh --login
+```
+
+Notch has no Dock icon. Open Settings or Quit from the menu bar slider, or right-click the notch. Settings still comes to the front.
+
+Each feature has a switch under **Settings → Personal**. The **Today** tab holds the detail. The closed notch stays its normal width. A short status can sit in that footprint, and only in the last few minutes before a prayer or while a prayer window is closing. It does not grow into the menu bar.
+
+Prayer times can show a free slot from HQ's Today schedule, for example `Pray Asr at 3:40, free until 4:10`. With no HQ times, the line is the adhan. At the adhan, and again if **Prayed** was not tapped before the window closes, the notch pulses and opens briefly. There is no sound. Focus does not pause or end.
 
 ### Agent status and context
 
@@ -179,11 +201,12 @@ On your Mac:
 python3 boringNotch/Personal/notch-focus-helper.py self-test
 python3 boringNotch/Personal/notch-agent-hook.py --self-test
 swiftc boringNotch/Personal/PrayerMath.swift boringNotch/Personal/HQTaskParse.swift \
-  boringNotch/Personal/AgentFeed.swift boringNotch/Personal/FocusRules.swift \
+  boringNotch/Personal/PrayerPlan.swift boringNotch/Personal/AgentFeed.swift \
+  boringNotch/Personal/FocusRules.swift boringNotch/Personal/LocalSecretFile.swift \
   scripts/personal-logic-tests.swift -o /tmp/personal-logic-tests && /tmp/personal-logic-tests
 ```
 
-Then build with `scripts/build-debug.sh` (full Xcode, not Command Line Tools) and run that new app, not an older sandboxed one. In **Settings → Personal**, save the HQ key and press **Check now**: the line should name the first Today task, or say the key was rejected. Press **Start focus**: macOS should ask for your password, then Instagram, LinkedIn, and X should fail to load. **End focus** should bring them back. `python3 "$HOME/Library/Application Support/Notch/notch-focus-helper.py" status` should say the helper is running while focus is on, and that the block is not active after it ends. Force-quit once during focus and confirm the sites unblock within a few seconds.
+Then install with `./scripts/install-personal.sh` (full Xcode, which can stay closed) and run that new app, not an older sandboxed one. In **Settings → Personal**, save the HQ key and press **Check now**: the line should name the first Today task, or say the key was rejected. Press **Start focus**: macOS should ask for your password, then Instagram, LinkedIn, and X should fail to load. **End focus** should bring them back. `python3 "$HOME/Library/Application Support/Notch/notch-focus-helper.py" status` should say the helper is running while focus is on, and that the block is not active after it ends. Force-quit once during focus and confirm the sites unblock within a few seconds.
 
 ## Credit and license
 

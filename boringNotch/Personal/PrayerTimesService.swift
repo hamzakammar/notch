@@ -20,6 +20,11 @@ final class PrayerTimesService: ObservableObject {
     @Published private(set) var jumuahAt: Date?
     @Published private(set) var sourceLine = ""
     @Published private(set) var todayLine = ""
+    @Published private(set) var windows: [PrayerWindow] = []
+    @Published private(set) var breaks: [PrayerBreak] = []
+    @Published private(set) var attention: PrayerAttention?
+
+    private var openedAttention: Set<String> = []
 
     private var days: [String: PrayerDay] = [:]
     private var timeZone = TimeZone(identifier: "America/Toronto") ?? .current
@@ -36,6 +41,9 @@ final class PrayerTimesService: ObservableObject {
             today = nil
             next = nil
             jumuahAt = nil
+            windows = []
+            breaks = []
+            attention = nil
             return
         }
         if Defaults[.prayerUseManualTimes] {
@@ -46,7 +54,7 @@ final class PrayerTimesService: ObservableObject {
             let token = generation
             refreshTask = Task { await self.refreshFromNetwork(generation: token) }
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.recompute()
             }
@@ -163,13 +171,16 @@ final class PrayerTimesService: ObservableObject {
         return components?.url
     }
 
-    private func recompute() {
+    func recompute() {
         let now = Date()
         let cal = calendar
         let key = PrayerMath.dayKey(now, calendar: cal)
         guard let day = days[key] else {
             today = nil
             next = nil
+            windows = []
+            breaks = []
+            attention = nil
             todayLine = days.isEmpty ? "" : "No times cached for today"
             return
         }
@@ -185,6 +196,50 @@ final class PrayerTimesService: ObservableObject {
             "Isha \(clock(day.isha))"
         ].joined(separator: "  ·  ")
         jumuahAt = jumuahDate(now: now)
+        let built = PrayerPlan.windows(today: day, tomorrowFajr: tomorrowFajr, on: now, calendar: cal)
+        var lookahead = built
+        if let tomorrow = cal.date(byAdding: .day, value: 1, to: now),
+           let fajrAt = PrayerMath.date(on: tomorrow, clock: tomorrowFajr, calendar: cal) {
+            lookahead.append(PrayerWindow(name: "Fajr", adhan: fajrAt, ends: fajrAt.addingTimeInterval(90 * 60)))
+        }
+        windows = lookahead
+        let hq = HQDeadlineService.shared
+        let busy = hq.scheduleLoaded ? hq.scheduleBusy : []
+        breaks = built.map { PrayerPlan.breakSlot(window: $0, busy: busy, hasSchedule: hq.scheduleLoaded) }
+        let dayKey = PrayerMath.dayKey(now, calendar: cal)
+        let prayed = Set(Defaults[.prayerLog].day == dayKey ? Defaults[.prayerLog].names : [])
+        attention = PrayerPlan.attention(
+            windows: lookahead,
+            now: now,
+            dayKey: dayKey,
+            prayed: prayed,
+            adhanAlerts: Defaults[.prayerAttentionEnabled],
+            nudge: Defaults[.prayerNudgeEnabled],
+            closing: TimeInterval(max(0, Defaults[.prayerNudgeLeadMinutes]) * 60)
+        )
+    }
+
+    func isPrayed(_ name: String, now: Date = Date()) -> Bool {
+        prayedNames(now: now).contains(name)
+    }
+
+    func prayedNames(now: Date = Date()) -> Set<String> {
+        let key = PrayerMath.dayKey(now, calendar: calendar)
+        let log = Defaults[.prayerLog]
+        return Set(log.day == key ? log.names : [])
+    }
+
+    func markPrayed(_ name: String) {
+        let key = PrayerMath.dayKey(Date(), calendar: calendar)
+        Defaults[.prayerLog] = Defaults[.prayerLog].marking(name, on: key)
+        recompute()
+    }
+
+    /// True the first time this attention key asks to open the notch.
+    func consumeOpen(_ key: String) -> Bool {
+        if openedAttention.contains(key) { return false }
+        openedAttention.insert(key)
+        return true
     }
 
     private func jumuahDate(now: Date) -> Date? {

@@ -24,6 +24,8 @@ struct ContentView: View {
     @ObservedObject var brightnessManager = BrightnessManager.shared
     @ObservedObject var volumeManager = VolumeManager.shared
     @ObservedObject var personal = PersonalCoordinator.shared
+    @ObservedObject var prayer = PrayerTimesService.shared
+    @State private var prayerCloseTask: Task<Void, Never>?
     @State private var hoverTask: Task<Void, Never>?
     @State private var isHovering: Bool = false
     @State private var anyDropDebounceTask: Task<Void, Never>?
@@ -84,7 +86,8 @@ struct ContentView: View {
         return chinWidth
     }
 
-    /// Waiting agents, focus, and a close Jumu'ah replace the music line.
+    /// Prayer, focus, a waiting agent, and a close Jumu'ah replace the music line.
+    /// The chin width stays at the closed notch while these are showing.
     private var personalUrgentStatus: Bool {
         vm.notchState == .closed && !vm.hideOnClosed && personal.closedLine?.urgent == true
     }
@@ -98,6 +101,38 @@ struct ContentView: View {
             && (musicManager.isPlaying || !musicManager.isPlayerIdle)
             && coordinator.musicLiveActivityEnabled
         return !music
+    }
+
+    /// Color and pulse only. It is drawn inside the notch shape, so the closed notch does not grow.
+    @ViewBuilder
+    private var prayerPulse: some View {
+        if let attention = prayer.attention {
+            TimelineView(.periodic(from: .now, by: 0.7)) { context in
+                let on = Int(context.date.timeIntervalSinceReferenceDate / 0.7) % 2 == 0
+                let color: Color = attention.kind == .adhan ? .green : .orange
+                currentNotchShape
+                    .fill(color.opacity(on ? 0.55 : 0.16))
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private func openForPrayer(_ key: String?) {
+        guard let key, prayer.consumeOpen(key) else { return }
+        if Defaults[.showTodayTab] {
+            coordinator.currentView = .today
+        }
+        vm.open()
+        prayerCloseTask?.cancel()
+        prayerCloseTask = Task {
+            try? await Task.sleep(for: .seconds(8))
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                if !isHovering, vm.notchState == .open {
+                    vm.close()
+                }
+            }
+        }
     }
 
     var body: some View {
@@ -122,6 +157,9 @@ struct ContentView: View {
                     .padding([.horizontal, .bottom], vm.notchState == .open ? 12 : 0)
                     .background(.black)
                     .clipShape(currentNotchShape)
+                    .overlay {
+                        prayerPulse
+                    }
                     .overlay(alignment: .top) {
                         Rectangle()
                             .fill(.black)
@@ -180,6 +218,9 @@ struct ContentView: View {
                             }
                         }
                     }
+                    .onChange(of: prayer.attention?.key) { _, key in
+                        openForPrayer(key)
+                    }
                     .onChange(of: vm.notchState) { _, newState in
                         if newState == .closed && isHovering {
                             withAnimation {
@@ -209,6 +250,9 @@ struct ContentView: View {
                             }
                         }
                         .keyboardShortcut(KeyEquivalent(","), modifiers: .command)
+                        Button("Quit") {
+                            NSApp.terminate(nil)
+                        }
                         //                    Button("Edit") { // Doesnt work....
                         //                        let dn = DynamicNotch(content: EditPanelView())
                         //                        dn.toggle()

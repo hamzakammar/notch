@@ -52,6 +52,17 @@ final class PersonalCoordinator: ObservableObject {
 
     var closedLine: ClosedStatusLine? {
         let now = Date()
+        // Prayer cues stay inside the closed notch, including while focus is running.
+        // Focus is not paused or ended.
+        if Defaults[.prayerTimesEnabled], Defaults[.prayerClosedCountdownEnabled],
+           let cue = prayerCue(now: now) {
+            switch cue {
+            case .beforeAdhan(let name, let at):
+                return ClosedStatusLine(icon: "moon.stars.fill", text: "\(name) \(PrayerMath.countdown(at.timeIntervalSince(now)))", urgent: true)
+            case .windowClosing(let name, let ends):
+                return ClosedStatusLine(icon: "moon.stars.fill", text: "\(name) ends \(PrayerMath.countdown(ends.timeIntervalSince(now)))", urgent: true)
+            }
+        }
         if Defaults[.focusModeEnabled], FocusModeService.shared.active, let ends = FocusModeService.shared.endsAt {
             return ClosedStatusLine(icon: "moon.fill", text: "Focus \(PrayerMath.countdown(ends.timeIntervalSince(now)))", urgent: true)
         }
@@ -67,13 +78,6 @@ final class PersonalCoordinator: ObservableObject {
                 return ClosedStatusLine(icon: "building.columns.fill", text: "Jumu'ah \(PrayerMath.countdown(until))", urgent: true)
             }
         }
-        if Defaults[.prayerTimesEnabled], let next = PrayerTimesService.shared.next {
-            return ClosedStatusLine(
-                icon: "moon.stars.fill",
-                text: "\(next.name) \(PrayerMath.countdown(next.at.timeIntervalSince(now)))",
-                urgent: false
-            )
-        }
         if Defaults[.hqDeadlineEnabled], let task = HQDeadlineService.shared.task {
             let when = task.deadline.map { deadlineText($0, now: now) } ?? "no deadline"
             return ClosedStatusLine(icon: "checklist", text: "\(task.title) · \(when)", urgent: false)
@@ -84,6 +88,18 @@ final class PersonalCoordinator: ObservableObject {
             return ClosedStatusLine(icon: "ellipsis.circle.fill", text: text, urgent: false)
         }
         return nil
+    }
+
+    private func prayerCue(now: Date) -> ClosedPrayerCue? {
+        let service = PrayerTimesService.shared
+        let prayed = service.prayedNames(now: now)
+        return PrayerPlan.closedCue(
+            windows: service.windows,
+            now: now,
+            lead: TimeInterval(max(0, Defaults[.prayerClosedLeadMinutes]) * 60),
+            closing: TimeInterval(max(0, Defaults[.prayerNudgeLeadMinutes]) * 60),
+            prayed: prayed
+        )
     }
 
     private func deadlineText(_ date: Date, now: Date) -> String {
