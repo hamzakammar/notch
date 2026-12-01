@@ -77,7 +77,8 @@ extension Defaults.Keys {
     /// A placeholder. Set this to the masjid's Jumu'ah time.
     static let jumuahTime = Key<String>("jumuahTime", default: "13:30")
     static let jumuahLeadMinutes = Key<Int>("jumuahLeadMinutes", default: 30)
-    /// "Pray Asr at 3:40, free until 4:10" from HQ's Today schedule.
+    /// When on, the one notch line can say `Asr 2:29 · free at 3:10`.
+    /// The slots themselves are always stored and used for timing.
     static let prayerBreakSlotEnabled = Key<Bool>("prayerBreakSlotEnabled", default: true)
     /// Short countdown on the closed notch. It does not widen the notch.
     static let prayerClosedCountdownEnabled = Key<Bool>("prayerClosedCountdownEnabled", default: true)

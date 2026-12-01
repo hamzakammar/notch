@@ -33,6 +33,10 @@ enum NotchPaths {
         supportDirectory.appendingPathComponent("prayer-cache.json")
     }
 
+    static var prayerSlotsFile: URL {
+        supportDirectory.appendingPathComponent("prayer-slots.json")
+    }
+
     static var hqCacheFile: URL {
         supportDirectory.appendingPathComponent("hq-today.json")
     }

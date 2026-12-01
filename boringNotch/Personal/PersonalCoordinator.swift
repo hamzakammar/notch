@@ -95,6 +95,7 @@ final class PersonalCoordinator: ObservableObject {
         let prayed = service.prayedNames(now: now)
         return PrayerPlan.closedCue(
             windows: service.windows,
+            slots: service.breaks,
             now: now,
             lead: TimeInterval(max(0, Defaults[.prayerClosedLeadMinutes]) * 60),
             closing: TimeInterval(max(0, Defaults[.prayerNudgeLeadMinutes]) * 60),

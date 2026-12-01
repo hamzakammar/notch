@@ -19,13 +19,25 @@ struct PrayerWindow: Equatable {
     var ends: Date
 }
 
-struct PrayerBreak: Equatable {
+struct PrayerBreak: Codable, Equatable {
     var name: String
-    /// Start of the first free gap, or the adhan when there is no schedule.
+    var adhan: Date
+    /// When to pray: the start of a free gap of at least ten minutes, or the adhan.
     var prayAt: Date
-    /// End of that free gap. Nil when the line falls back to the adhan.
-    var freeUntil: Date?
+    /// True when `prayAt` is the adhan, including when no gap is long enough.
     var fellBackToAdhan: Bool
+}
+
+struct PrayerFocus: Equatable {
+    var window: PrayerWindow
+    var slot: PrayerBreak
+    /// The open, unmarked prayer. Nil when no window is open.
+    var buttonName: String?
+}
+
+struct StoredPrayerSlots: Codable, Equatable {
+    var day: String
+    var slots: [PrayerBreak]
 }
 
 enum ClosedPrayerCue: Equatable {
@@ -67,6 +79,8 @@ struct PrayerLog: Codable, Equatable, Hashable {
 enum PrayerPlan {
     /// How long the adhan pulse stays up. No sound goes with it.
     static let adhanVisible: TimeInterval = 3 * 60
+    /// A one-minute crack between meetings is not a time to pray.
+    static let minimumGap: TimeInterval = 10 * 60
     private static let meetingFallback: TimeInterval = 30 * 60
     private static let taskFallback: TimeInterval = 15 * 60
 
@@ -112,6 +126,9 @@ enum PrayerPlan {
         !busySpans(in: root).isEmpty
     }
 
+    /// The first gap inside the window that lasts at least `minimumGap`.
+    /// Shorter cracks are skipped. The end of the gap is kept only so the
+    /// length can be checked; the notch never says when free time ends.
     static func firstFreeGap(windowStart: Date, windowEnd: Date, busy: [ScheduleSpan]) -> (start: Date, end: Date)? {
         guard windowEnd > windowStart else { return nil }
         let clipped = busy.compactMap { span -> ScheduleSpan? in
@@ -122,49 +139,113 @@ enum PrayerPlan {
 
         var cursor = windowStart
         for span in clipped {
-            if span.start > cursor {
+            if span.start > cursor, span.start.timeIntervalSince(cursor) >= minimumGap {
                 return (cursor, span.start)
             }
             if span.end > cursor {
                 cursor = span.end
             }
         }
-        if cursor < windowEnd {
+        if windowEnd.timeIntervalSince(cursor) >= minimumGap {
             return (cursor, windowEnd)
         }
         return nil
     }
 
     static func breakSlot(window: PrayerWindow, busy: [ScheduleSpan], hasSchedule: Bool) -> PrayerBreak {
-        if !hasSchedule {
-            return PrayerBreak(name: window.name, prayAt: window.adhan, freeUntil: nil, fellBackToAdhan: true)
+        let adhan = PrayerBreak(name: window.name, adhan: window.adhan, prayAt: window.adhan, fellBackToAdhan: true)
+        guard hasSchedule, let gap = firstFreeGap(windowStart: window.adhan, windowEnd: window.ends, busy: busy) else {
+            return adhan
         }
-        if let gap = firstFreeGap(windowStart: window.adhan, windowEnd: window.ends, busy: busy) {
-            return PrayerBreak(name: window.name, prayAt: gap.start, freeUntil: gap.end, fellBackToAdhan: false)
-        }
-        return PrayerBreak(name: window.name, prayAt: window.adhan, freeUntil: nil, fellBackToAdhan: true)
+        let atAdhan = gap.start.timeIntervalSince(window.adhan) < 60
+        return PrayerBreak(name: window.name, adhan: window.adhan, prayAt: gap.start, fellBackToAdhan: atAdhan)
     }
 
-    static func breakLine(_ slot: PrayerBreak, calendar: Calendar) -> String {
-        let at = clockText(slot.prayAt, calendar: calendar)
-        if let until = slot.freeUntil, !slot.fellBackToAdhan {
-            return "Pray \(slot.name) at \(at), free until \(clockText(until, calendar: calendar))"
+    /// Prefer today's saved slots until a schedule is loaded, so a slow HQ
+    /// refresh does not replace them with the adhan.
+    static func slotsToKeep(fresh: [PrayerBreak], saved: StoredPrayerSlots?, day: String, scheduleLoaded: Bool) -> (slots: [PrayerBreak], persist: Bool) {
+        if scheduleLoaded {
+            return (fresh, true)
         }
-        return "Pray \(slot.name) at \(at)"
+        guard let saved, saved.day == day else {
+            return (fresh, true)
+        }
+        let merged = fresh.map { item in
+            saved.slots.first {
+                $0.name == item.name && abs($0.adhan.timeIntervalSince(item.adhan)) < 90
+            } ?? item
+        }
+        return (merged, merged != saved.slots)
     }
 
-    /// Closed-notch text only in the last `lead` before adhan, or while a
-    /// window that has not been marked prayed is inside `closing`.
+    static func slot(for window: PrayerWindow, in slots: [PrayerBreak]) -> PrayerBreak {
+        if let match = slots.first(where: {
+            $0.name == window.name && abs($0.adhan.timeIntervalSince(window.adhan)) < 90
+        }) {
+            return match
+        }
+        return PrayerBreak(name: window.name, adhan: window.adhan, prayAt: window.adhan, fellBackToAdhan: true)
+    }
+
+    /// The line is the next time still ahead. A window that has ended is
+    /// hidden. One button remains for the window that is open, if it is not
+    /// marked yet.
+    static func focus(windows: [PrayerWindow], slots: [PrayerBreak], now: Date, prayed: Set<String>) -> PrayerFocus? {
+        let ordered = windows.sorted { $0.adhan < $1.adhan }
+        let current = ordered.first { now >= $0.adhan && now < $0.ends && !prayed.contains($0.name) }
+        let upcoming = ordered.first { window in
+            !prayed.contains(window.name) && now < window.ends && slot(for: window, in: slots).prayAt > now
+        }
+        guard let window = upcoming ?? current else { return nil }
+        return PrayerFocus(
+            window: window,
+            slot: slot(for: window, in: slots),
+            buttonName: current?.name
+        )
+    }
+
+    /// One line. A later gap reads `Asr 2:29 · free at 3:10`. The adhan itself
+    /// reads `Asr in 28m`, then the name once that time has passed.
+    static func openLine(focus: PrayerFocus, now: Date, calendar: Calendar, useSlot: Bool) -> String {
+        let name = focus.window.name
+        let slot = focus.slot
+        if useSlot, !slot.fellBackToAdhan, now < slot.prayAt {
+            let adhan = clockText(focus.window.adhan, calendar: calendar)
+            let free = clockText(slot.prayAt, calendar: calendar)
+            return "\(name) \(adhan) · free at \(free)"
+        }
+        if now < focus.window.adhan {
+            return "\(name) in \(PrayerMath.countdown(focus.window.adhan.timeIntervalSince(now)))"
+        }
+        return name
+    }
+
+    /// Settings only. Same words as the notch, for every stored slot.
+    static func storedLine(_ slot: PrayerBreak, calendar: Calendar) -> String {
+        let adhan = clockText(slot.adhan, calendar: calendar)
+        if slot.fellBackToAdhan {
+            return "\(slot.name) at \(adhan)"
+        }
+        return "\(slot.name) \(adhan) · free at \(clockText(slot.prayAt, calendar: calendar))"
+    }
+
+    /// Closed-notch text only in the last `lead` before the stored time to
+    /// pray, or while a window that has not been marked prayed is inside `closing`.
     static func closedCue(
         windows: [PrayerWindow],
+        slots: [PrayerBreak],
         now: Date,
         lead: TimeInterval,
         closing: TimeInterval,
         prayed: Set<String>
     ) -> ClosedPrayerCue? {
-        let upcoming = windows.filter { $0.adhan > now }.sorted { $0.adhan < $1.adhan }
-        if let next = upcoming.first, next.adhan.timeIntervalSince(now) <= lead {
-            return .beforeAdhan(name: next.name, at: next.adhan)
+        let upcoming = windows
+            .filter { now < $0.ends && !prayed.contains($0.name) }
+            .sorted { $0.adhan < $1.adhan }
+        if let next = upcoming.first(where: { slot(for: $0, in: slots).prayAt > now }),
+           slot(for: next, in: slots).prayAt.timeIntervalSince(now) <= lead {
+            let at = slot(for: next, in: slots).prayAt
+            return .beforeAdhan(name: next.name, at: at)
         }
         if let current = windows.first(where: { now >= $0.adhan && now < $0.ends }),
            !prayed.contains(current.name) {
@@ -178,6 +259,7 @@ enum PrayerPlan {
 
     static func attention(
         windows: [PrayerWindow],
+        slots: [PrayerBreak],
         now: Date,
         dayKey: String,
         prayed: Set<String>,
@@ -186,7 +268,10 @@ enum PrayerPlan {
         closing: TimeInterval
     ) -> PrayerAttention? {
         if adhanAlerts,
-           let hit = windows.last(where: { now >= $0.adhan && now < $0.adhan.addingTimeInterval(adhanVisible) && !prayed.contains($0.name) }) {
+           let hit = windows.last(where: { window in
+               let at = slot(for: window, in: slots).prayAt
+               return now >= at && now < at.addingTimeInterval(adhanVisible) && now < window.ends && !prayed.contains(window.name)
+           }) {
             return PrayerAttention(name: hit.name, kind: .adhan, key: "\(dayKey)-\(hit.name)-adhan")
         }
         if nudge,
@@ -208,8 +293,28 @@ enum PrayerPlan {
         if hour == 0 { hour = 12 }
         return String(format: "%d:%02d", hour, minute)
     }
+}
 
-    private static func readSpans(in value: Any?, endingAtDeadline: Bool) -> [ScheduleSpan] {
+enum PrayerSlotStore {
+    static func read(from url: URL) -> StoredPrayerSlots? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(StoredPrayerSlots.self, from: data)
+    }
+
+    static func write(_ stored: StoredPrayerSlots, to url: URL) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(stored) else { return }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: url, options: .atomic)
+    }
+}
+
+private extension PrayerPlan {
+    static func readSpans(in value: Any?, endingAtDeadline: Bool) -> [ScheduleSpan] {
         guard let list = value as? [Any] else { return [] }
         var result: [ScheduleSpan] = []
         for entry in list {

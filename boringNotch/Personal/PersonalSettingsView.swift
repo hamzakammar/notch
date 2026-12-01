@@ -37,6 +37,7 @@ struct PersonalSettings: View {
     @ObservedObject private var agents = AgentStatusService.shared
     @ObservedObject private var focus = FocusModeService.shared
     @ObservedObject private var deadline = HQDeadlineService.shared
+    @ObservedObject private var prayer = PrayerTimesService.shared
     @State private var domainText = ""
     @State private var bundleText = ""
     @State private var apiKey = ""
@@ -105,16 +106,31 @@ struct PersonalSettings: View {
                     timeField("Isha", key: \.isha)
                 }
                 Defaults.Toggle(key: .prayerBreakSlotEnabled) {
-                    Text("Show a free slot to pray")
+                    Text("Mention a later free time")
                 }
-                Text("Uses today's HQ blocks, events, and tasks. Example: Pray Asr at 3:40, free until 4:10. With no HQ times, it shows the adhan.")
+                Text("The notch shows one prayer, such as Asr in 28m, or Asr 2:29 · free at 3:10 when the first gap of at least 10 minutes starts later. A shorter gap is skipped.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if !prayer.sourceLine.isEmpty {
+                    Text(prayer.sourceLine)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if !prayer.breaks.isEmpty {
+                    Text("Stored for the countdown. Not listed on the notch.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    ForEach(prayer.breaks, id: \.adhan) { slot in
+                        Text(PrayerPlan.storedLine(slot, calendar: prayer.clockCalendar))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 Defaults.Toggle(key: .prayerClosedCountdownEnabled) {
                     Text("Countdown on the closed notch")
                 }
                 Stepper(value: $prayerClosedLeadMinutes, in: 1...120) {
-                    Text("Last \(prayerClosedLeadMinutes) min before adhan")
+                    Text("Last \(prayerClosedLeadMinutes) min before the time to pray")
                 }
                 Text("Also shows while a prayer window is closing. The closed notch stays its normal width.")
                     .font(.caption)

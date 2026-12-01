@@ -53,7 +53,7 @@ Notch has no Dock icon. Open Settings or Quit from the menu bar slider, or right
 
 Each feature has a switch under **Settings → Personal**. The **Today** tab holds the detail. The closed notch stays its normal width. A short status can sit in that footprint, and only in the last few minutes before a prayer or while a prayer window is closing. It does not grow into the menu bar.
 
-Prayer times can show a free slot from HQ's Today schedule, for example `Pray Asr at 3:40, free until 4:10`. With no HQ times, the line is the adhan. At the adhan, and again if **Prayed** was not tapped before the window closes, the notch pulses and opens briefly. There is no sound. Focus does not pause or end.
+The open notch shows one prayer: `Asr in 28m`, or `Asr 2:29 · free at 3:10` when the first free gap of at least 10 minutes starts after the adhan. Shorter gaps are skipped. Those times are stored in `~/Library/Application Support/Notch/prayer-slots.json` and drive the countdown. The full day is under Settings → Personal, not on the notch. One **Prayed** button appears while that prayer's window is open. At the time to pray, and again if **Prayed** was not tapped before the window closes, the notch pulses and opens briefly. There is no sound. Focus does not pause or end. The closed notch stays its normal width.
 
 ### Agent status and context
 

@@ -15,11 +15,9 @@ import Foundation
 final class PrayerTimesService: ObservableObject {
     static let shared = PrayerTimesService()
 
-    @Published private(set) var next: NextSalah?
     @Published private(set) var today: PrayerDay?
     @Published private(set) var jumuahAt: Date?
     @Published private(set) var sourceLine = ""
-    @Published private(set) var todayLine = ""
     @Published private(set) var windows: [PrayerWindow] = []
     @Published private(set) var breaks: [PrayerBreak] = []
     @Published private(set) var attention: PrayerAttention?
@@ -39,7 +37,6 @@ final class PrayerTimesService: ObservableObject {
         guard Defaults[.prayerTimesEnabled] else {
             sourceLine = "Prayer times are off"
             today = nil
-            next = nil
             jumuahAt = nil
             windows = []
             breaks = []
@@ -93,9 +90,7 @@ final class PrayerTimesService: ObservableObject {
               let isha = PrayerMath.parseClock(manual.isha)
         else {
             today = nil
-            next = nil
             sourceLine = "Fill in Fajr, Dhuhr, Asr, Maghrib and Isha"
-            todayLine = ""
             return
         }
         let day = PrayerDay(
@@ -177,24 +172,15 @@ final class PrayerTimesService: ObservableObject {
         let key = PrayerMath.dayKey(now, calendar: cal)
         guard let day = days[key] else {
             today = nil
-            next = nil
             windows = []
             breaks = []
             attention = nil
-            todayLine = days.isEmpty ? "" : "No times cached for today"
+            sourceLine = days.isEmpty ? sourceLine : "No times cached for today"
             return
         }
         today = day
         let tomorrowKey = cal.date(byAdding: .day, value: 1, to: now).map { PrayerMath.dayKey($0, calendar: cal) }
         let tomorrowFajr = tomorrowKey.flatMap { days[$0]?.fajr } ?? day.fajr
-        next = PrayerMath.nextSalah(today: day, tomorrowFajr: tomorrowFajr, now: now, calendar: cal)
-        todayLine = [
-            "Fajr \(clock(day.fajr))",
-            "Dhuhr \(clock(day.dhuhr))",
-            "Asr \(clock(day.asr))",
-            "Maghrib \(clock(day.maghrib))",
-            "Isha \(clock(day.isha))"
-        ].joined(separator: "  ·  ")
         jumuahAt = jumuahDate(now: now)
         let built = PrayerPlan.windows(today: day, tomorrowFajr: tomorrowFajr, on: now, calendar: cal)
         var lookahead = built
@@ -205,11 +191,23 @@ final class PrayerTimesService: ObservableObject {
         windows = lookahead
         let hq = HQDeadlineService.shared
         let busy = hq.scheduleLoaded ? hq.scheduleBusy : []
-        breaks = built.map { PrayerPlan.breakSlot(window: $0, busy: busy, hasSchedule: hq.scheduleLoaded) }
+        let fresh = built.map { PrayerPlan.breakSlot(window: $0, busy: busy, hasSchedule: hq.scheduleLoaded) }
         let dayKey = PrayerMath.dayKey(now, calendar: cal)
+        let kept = PrayerPlan.slotsToKeep(
+            fresh: fresh,
+            saved: PrayerSlotStore.read(from: NotchPaths.prayerSlotsFile),
+            day: dayKey,
+            scheduleLoaded: hq.scheduleLoaded
+        )
+        breaks = kept.slots
+        if kept.persist {
+            NotchPaths.ensureSupportDirectory()
+            PrayerSlotStore.write(StoredPrayerSlots(day: dayKey, slots: kept.slots), to: NotchPaths.prayerSlotsFile)
+        }
         let prayed = Set(Defaults[.prayerLog].day == dayKey ? Defaults[.prayerLog].names : [])
         attention = PrayerPlan.attention(
             windows: lookahead,
+            slots: breaks,
             now: now,
             dayKey: dayKey,
             prayed: prayed,
@@ -219,9 +217,7 @@ final class PrayerTimesService: ObservableObject {
         )
     }
 
-    func isPrayed(_ name: String, now: Date = Date()) -> Bool {
-        prayedNames(now: now).contains(name)
-    }
+    var clockCalendar: Calendar { calendar }
 
     func prayedNames(now: Date = Date()) -> Set<String> {
         let key = PrayerMath.dayKey(now, calendar: calendar)
@@ -271,15 +267,6 @@ final class PrayerTimesService: ObservableObject {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         return calendar
-    }
-
-    private func clock(_ clock: PrayerClock) -> String {
-        guard let date = PrayerMath.date(on: Date(), clock: clock, calendar: calendar) else { return "" }
-        let formatter = DateFormatter()
-        formatter.timeStyle = .short
-        formatter.dateStyle = .none
-        formatter.timeZone = timeZone
-        return formatter.string(from: date)
     }
 
     private func loadCache() {

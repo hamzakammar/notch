@@ -16,6 +16,7 @@ struct TodayView: View {
     @ObservedObject var agents = AgentStatusService.shared
     @Default(.focusModeEnabled) private var focusEnabled
     @Default(.prayerTimesEnabled) private var prayerEnabled
+    @Default(.prayerBreakSlotEnabled) private var prayerBreakSlotEnabled
     @Default(.hqDeadlineEnabled) private var deadlineEnabled
     @Default(.agentStatusEnabled) private var agentsEnabled
     @Default(.contextPeekEnabled) private var contextEnabled
@@ -77,51 +78,41 @@ struct TodayView: View {
     }
 
     private var prayerBlock: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            TimelineView(.periodic(from: .now, by: 30)) { context in
-                if let next = prayer.next {
-                    Text("\(next.name) in \(PrayerMath.countdown(next.at.timeIntervalSince(context.date)))")
-                        .font(.callout)
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            let now = context.date
+            let focus = PrayerPlan.focus(
+                windows: prayer.windows,
+                slots: prayer.breaks,
+                now: now,
+                prayed: prayer.prayedNames(now: now)
+            )
+            VStack(alignment: .leading, spacing: 4) {
+                if let focus {
+                    Text(PrayerPlan.openLine(
+                        focus: focus,
+                        now: now,
+                        calendar: prayer.clockCalendar,
+                        useSlot: prayerBreakSlotEnabled
+                    ))
+                    .font(.callout)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    if let name = focus.buttonName {
+                        Button(name == focus.window.name ? "Prayed" : "Prayed \(name)") {
+                            prayer.markPrayed(name)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Color.white.opacity(0.12), in: Capsule())
                         .foregroundStyle(.white)
+                    }
                 } else {
                     Text(prayer.sourceLine.isEmpty ? "Prayer times" : prayer.sourceLine)
                         .font(.callout)
                         .foregroundStyle(.white)
-                }
-            }
-            if Defaults[.prayerBreakSlotEnabled] {
-                ForEach(Array(prayer.breaks.enumerated()), id: \.offset) { _, slot in
-                    Text(PrayerPlan.breakLine(slot, calendar: Calendar.current))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
                         .lineLimit(2)
                 }
-            }
-            if !prayer.todayLine.isEmpty {
-                Text(prayer.todayLine)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
-            ForEach(prayer.windows, id: \.adhan) { window in
-                if window.adhan <= Date() {
-                    Button(prayer.isPrayed(window.name) ? "\(window.name) prayed" : "Prayed \(window.name)") {
-                        prayer.markPrayed(window.name)
-                    }
-                    .buttonStyle(.plain)
-                    .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.85))
-                }
-            }
-            if let jumuah = prayer.jumuahAt {
-                Text("Jumu'ah \(jumuah.formatted(date: .omitted, time: .shortened))")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            if !prayer.sourceLine.isEmpty, prayer.next != nil {
-                Text(prayer.sourceLine)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
             }
         }
     }
