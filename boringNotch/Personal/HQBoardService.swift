@@ -16,7 +16,7 @@ struct HQBoardLoad: Sendable {
     var briefing: HQBriefingRead?
     var commitment: String?
     var agentNames: [String: String]
-    var stop: String?
+    var agentsPaused: Bool
     var name: String?
 }
 
@@ -29,7 +29,7 @@ final class HQBoardService: ObservableObject {
     @Published private(set) var header = ""
     @Published private(set) var briefingText: String?
     @Published private(set) var commitment: String?
-    @Published private(set) var stopBanner: String?
+    @Published private(set) var agentsPaused = false
     @Published private(set) var principalName: String?
     @Published private(set) var agentNames: [String: String] = [:]
     @Published private(set) var day = ""
@@ -38,6 +38,8 @@ final class HQBoardService: ObservableObject {
 
     private var poll: Task<Void, Never>?
     private var generation = 0
+    /// A failed write stays on screen through the next refresh.
+    private var pinnedError: String?
 
     private init() {}
 
@@ -93,7 +95,7 @@ final class HQBoardService: ObservableObject {
 
     func complete(_ task: HQOpenTask) async {
         guard task.version > 0 else {
-            statusLine = "This task has no version, so it cannot be completed."
+            pin("This task has no version, so it cannot be completed.")
             return
         }
         busyTaskID = task.id
@@ -105,7 +107,7 @@ final class HQBoardService: ObservableObject {
         case .conflict(let current):
             guard let current, current.version > 0 else {
                 await refresh()
-                statusLine = "That task changed. Open it again."
+                pin("That task changed. Open it again.")
                 return
             }
             let retry = await send(method: "POST", path: path, body: HQBoard.statusObject(version: current.version, status: "done"))
@@ -117,16 +119,16 @@ final class HQBoardService: ObservableObject {
             }
             await refresh()
             if let retryMessage {
-                statusLine = retryMessage
+                pin(retryMessage)
             }
         case .failed(let message):
-            statusLine = message
+            pin(message)
         }
     }
 
     func sendToAgent(_ task: HQOpenTask) async {
         guard task.version > 0 else {
-            statusLine = "This task has no version, so it cannot be sent."
+            pin("This task has no version, so it cannot be sent.")
             return
         }
         busyTaskID = task.id
@@ -146,16 +148,16 @@ final class HQBoardService: ObservableObject {
                     body: HQBoard.statusObject(version: updated.version, status: "ready")
                 )
                 if case .failed(let message) = ready {
-                    statusLine = message
+                    pin(message)
                     return
                 }
             }
             await refresh()
         case .conflict:
             await refresh()
-            statusLine = "That task changed. Open it again."
+            pin("That task changed. Open it again.")
         case .failed(let message):
-            statusLine = message
+            pin(message)
         }
     }
 
@@ -174,9 +176,9 @@ final class HQBoardService: ObservableObject {
             await refresh()
         case .conflict:
             await refresh()
-            statusLine = "Only a blocked task takes an answer."
+            pin("Only a blocked task takes an answer.")
         case .failed(let message):
-            statusLine = message
+            pin(message)
         }
     }
 
@@ -186,7 +188,7 @@ final class HQBoardService: ObservableObject {
         guard let detail = await get(path: "api/tasks/\(HQBoard.pathID(task.id))") else { return }
         let pending = HQBoard.pendingApprovals(from: detail)
         guard !pending.isEmpty else {
-            statusLine = "No pending approval on this task."
+            pin("No pending approval on this task.")
             return
         }
         let action = approve ? "approve" : "reject"
@@ -197,12 +199,12 @@ final class HQBoardService: ObservableObject {
                 body: HQBoard.decideObject(note: nil)
             )
             if case .failed(let message) = result {
-                statusLine = message
+                pin(message)
                 return
             }
             if case .conflict = result {
                 await refresh()
-                statusLine = "That approval was already decided."
+                pin("That approval was already decided.")
                 return
             }
         }
@@ -222,10 +224,10 @@ final class HQBoardService: ObservableObject {
         case .ok:
             return true
         case .conflict:
-            statusLine = "HQ already has that task."
+            pin("HQ already has that task.")
             return false
         case .failed(let message):
-            statusLine = message
+            pin(message)
             return false
         }
     }
@@ -244,16 +246,13 @@ final class HQBoardService: ObservableObject {
             return .failed("Couldn't reach HQ.")
         }
         if (200..<300).contains(response.status) {
-            statusLine = ""
+            clearPin()
             return .ok(response.data)
         }
         if response.status == 409 {
             return .conflict(HQBoard.conflictTask(from: response.data))
         }
-        if response.status == 401 {
-            return .failed("HQ rejected the API key.")
-        }
-        return .failed(HQBoard.serverMessage(from: response.data, status: response.status))
+        return .failed(HQBoard.httpFailure(status: response.status, data: response.data))
     }
 
     private func get(path: String) async -> Data? {
@@ -268,17 +267,17 @@ final class HQBoardService: ObservableObject {
             return nil
         }
         if (200..<300).contains(response.status) { return response.data }
-        if response.status == 401 {
-            statusLine = "HQ rejected the API key."
-        } else {
-            statusLine = HQBoard.serverMessage(from: response.data, status: response.status)
+        if pinnedError == nil {
+            statusLine = HQBoard.httpFailure(status: response.status, data: response.data)
         }
         return nil
     }
 
     private func apply(_ loaded: HQBoardLoad) {
         if let taskError = loaded.taskError {
-            statusLine = taskError
+            if pinnedError == nil {
+                statusLine = taskError
+            }
             return
         }
         let day = loaded.briefing?.date ?? HQBoard.torontoDay(Date())
@@ -288,9 +287,19 @@ final class HQBoardService: ObservableObject {
         header = HQBoard.header(openCount: loaded.tasks.filter { $0.status != "done" && $0.status != "dropped" }.count, needsYou: needsYou)
         briefingText = loaded.briefing?.text
         commitment = loaded.commitment
-        stopBanner = loaded.stop
+        agentsPaused = loaded.agentsPaused
         principalName = loaded.name
         agentNames = loaded.agentNames
+        statusLine = pinnedError ?? ""
+    }
+
+    private func pin(_ message: String) {
+        pinnedError = message
+        statusLine = message
+    }
+
+    private func clearPin() {
+        pinnedError = nil
         statusLine = ""
     }
 
@@ -300,10 +309,11 @@ final class HQBoardService: ObservableObject {
         header = ""
         briefingText = nil
         commitment = nil
-        stopBanner = nil
+        agentsPaused = false
         principalName = nil
         agentNames = [:]
         day = ""
+        pinnedError = nil
         statusLine = ""
     }
 }
@@ -331,7 +341,7 @@ enum HQHTTP {
             briefing: briefing.flatMap { HQBoard.briefing(from: $0.data) },
             commitment: now.flatMap { HQBoard.commitmentLine(from: $0.data) },
             agentNames: now.map { HQBoard.agentNames(from: $0.data) } ?? [:],
-            stop: stop.flatMap { HQBoard.stopBanner(from: $0.data) },
+            agentsPaused: stop.map { (200..<300).contains($0.status) && HQBoard.agentsPaused(from: $0.data) } ?? false,
             name: me.flatMap { HQBoard.principalName(from: $0.data) }
         )
     }
@@ -343,11 +353,8 @@ enum HQHTTP {
             guard let response = await request(origin: origin, key: key, method: "GET", path: HQBoard.tasksPath(cursor: cursor), body: nil, idempotency: nil) else {
                 return (all, "Couldn't reach HQ.")
             }
-            if response.status == 401 {
-                return ([], "HQ rejected the API key.")
-            }
             guard (200..<300).contains(response.status), let page = HQBoard.taskPage(from: response.data) else {
-                return (all, HQBoard.serverMessage(from: response.data, status: response.status))
+                return (response.status == 401 ? [] : all, HQBoard.httpFailure(status: response.status, data: response.data))
             }
             all += page.tasks
             guard let next = page.nextCursor, !next.isEmpty else { break }

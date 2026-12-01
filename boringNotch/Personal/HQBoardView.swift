@@ -28,10 +28,16 @@ struct HQBoardView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
-                if let stop = board.stopBanner {
-                    Text(stop)
-                        .font(.caption)
+                if board.agentsPaused {
+                    Text("Agents paused")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                if !board.statusLine.isEmpty {
+                    Text(board.statusLine)
+                        .font(.caption2)
                         .foregroundStyle(.orange)
+                        .textSelection(.enabled)
                 }
                 addRow
                 if let commitment = board.commitment {
@@ -64,19 +70,14 @@ struct HQBoardView: View {
                     .foregroundStyle(.secondary)
                 TextEditor(text: $scratch)
                     .font(.caption)
+                    .foregroundStyle(.white)
                     .scrollContentBackground(.hidden)
-                    .frame(height: 56)
+                    .frame(minHeight: 56, maxHeight: 56)
                     .padding(4)
                     .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
                 Text("Scratch stays on this Mac.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                if !board.statusLine.isEmpty {
-                    Text(board.statusLine)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                }
             }
             .padding(.horizontal, 8)
             .padding(.bottom, 8)

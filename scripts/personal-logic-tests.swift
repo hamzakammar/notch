@@ -142,9 +142,25 @@ let nowJSON = """
 expect(HQBoard.agentNames(from: nowJSON)["ag1"] == "Ada", "agent name")
 expect(HQBoard.commitmentLine(from: nowJSON, now: ISO8601DateFormatter().date(from: "2026-12-01T16:00:00Z")!)?.hasPrefix("Lunch") == true, "commitment")
 let stop = """
-{"stop":{"active":true,"reason":"shipping","at":null,"by":null}}
+{"stop":{"active":true,"reason":"Paused from the app","at":"2026-12-01T00:00:00Z","by":"p"}}
 """.data(using: .utf8)!
-expect(HQBoard.stopBanner(from: stop) == "HQ is stopped · shipping", "stop banner")
+expect(HQBoard.agentsPaused(from: stop), "agents paused")
+let pausedOff = """
+{"stop":{"active":false,"reason":"Paused from the app","at":"2026-12-01T00:00:00Z","by":"p"}}
+""".data(using: .utf8)!
+expect(!HQBoard.agentsPaused(from: pausedOff), "reason is not a pause")
+let stamped = """
+{"stop":{"active":1733000000,"reason":"Paused from the app","at":"2026-12-01T00:00:00Z"}}
+""".data(using: .utf8)!
+expect(!HQBoard.agentsPaused(from: stamped), "timestamp is not a pause")
+let missing = """
+{"stop":{"reason":"Paused from the app","at":"2026-12-01T00:00:00Z"}}
+""".data(using: .utf8)!
+expect(!HQBoard.agentsPaused(from: missing), "missing active is not a pause")
+let failed = """
+{"error":{"code":"forbidden","message":"Reading controls needs tasks:read or agent:work."}}
+""".data(using: .utf8)!
+expect(HQBoard.httpFailure(status: 403, data: failed) == "HTTP 403 Reading controls needs tasks:read or agent:work.", "http failure")
 expect(HQBoard.principalName(from: #"{"id":"p","name":"Hamza","kind":"owner","scopes":[]}"#.data(using: .utf8)!) == "Hamza", "me")
 let conflict = """
 {"error":{"code":"conflict","message":"Version mismatch.","details":{"current":{"id":"t1","title":"One","status":"ready","version":9}}}}

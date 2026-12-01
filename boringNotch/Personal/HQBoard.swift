@@ -338,12 +338,20 @@ enum HQBoard {
         return name
     }
 
-    static func stopBanner(from data: Data) -> String? {
-        guard let stop = json(data)?["stop"] as? [String: Any], bool(stop["active"]) else { return nil }
-        if let reason = stop["reason"] as? String, !reason.isEmpty {
-            return "HQ is stopped · \(reason)"
+    /// `GET /api/control` returns `{ stop: { active, reason, at, by } }`.
+    /// `active` is the web app's "Pause all agents" switch. The reason it
+    /// writes is "Paused from the app". That switch blocks new claims, standing
+    /// policy grants, and agent heartbeats. It does not reject owner writes.
+    static func agentsPaused(from data: Data) -> Bool {
+        guard let stop = json(data)?["stop"] as? [String: Any] else { return false }
+        return isJSONTrue(stop["active"])
+    }
+
+    static func httpFailure(status: Int, data: Data) -> String {
+        if let message = (json(data)?["error"] as? [String: Any])?["message"] as? String, !message.isEmpty {
+            return "HTTP \(status) \(message)"
         }
-        return "HQ is stopped"
+        return "HTTP \(status)"
     }
 
     static func agentNames(from data: Data) -> [String: String] {
@@ -382,13 +390,6 @@ enum HQBoard {
             guard let id = item["id"] as? String, item["status"] as? String == "pending" else { return nil }
             return HQPendingApproval(id: id, kind: item["kind"] as? String ?? "", summary: item["summary"] as? String ?? "")
         }
-    }
-
-    static func serverMessage(from data: Data, status: Int) -> String {
-        if let message = (json(data)?["error"] as? [String: Any])?["message"] as? String, !message.isEmpty {
-            return message
-        }
-        return "HQ returned \(status)."
     }
 
     static func url(origin: URL, path: String) -> URL? {
@@ -460,9 +461,8 @@ enum HQBoard {
         return 0
     }
 
-    private static func bool(_ value: Any?) -> Bool {
-        if let flag = value as? Bool { return flag }
-        if let number = value as? NSNumber { return number.boolValue }
-        return false
+    /// JSON `true` only. `as? Bool` rejects numbers, so a timestamp cannot count as paused.
+    private static func isJSONTrue(_ value: Any?) -> Bool {
+        value as? Bool == true
     }
 }

@@ -69,7 +69,7 @@ The list follows HQ's briefing: Today, Waiting on you, Agents working on, Up nex
 
 From the tab you can add a task to the Inbox or send it straight to an agent, mark a task done, send an Inbox task to an agent, answer a blocked task, and approve or reject a pending approval. A task title opens that task on the HQ site. The briefing text is under **Briefing**. The next calendar commitment is the line under the add field. Scratch is typed on the tab and stays on this Mac.
 
-The tab refreshes about every 10 seconds. It does not keep a live event stream, and it does not sync this Mac's calendar.
+The tab refreshes about every 10 seconds. It does not keep a live event stream, and it does not sync this Mac's calendar. If agents are paused, the tab shows **Agents paused** and still lets you add, answer, approve, and mark done. Scratch is stored on this Mac and stays editable. A failed write shows the HTTP status and the server message.
 
 ### Prayer times
 

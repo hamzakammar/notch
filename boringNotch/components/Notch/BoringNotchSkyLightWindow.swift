@@ -108,7 +108,38 @@ class BoringNotchSkyLightWindow: NSPanel {
     }
     
     private var observers: Set<AnyCancellable> = []
-    
-    override var canBecomeKey: Bool { false }
+    /// True only while a click is landing in a text field. The panel stays
+    /// non-activating, but it has to be able to become key or scratch and the
+    /// add field cannot take typing.
+    private var typing = false
+
+    override var canBecomeKey: Bool { typing }
     override var canBecomeMain: Bool { false }
+
+    override func sendEvent(_ event: NSEvent) {
+        let typingClick = event.type == .leftMouseDown && Self.hitWantsTyping(contentView?.hitTest(event.locationInWindow))
+        if typingClick {
+            typing = true
+        }
+        super.sendEvent(event)
+        if event.type == .leftMouseDown, !typingClick {
+            typing = false
+            if isKeyWindow {
+                resignKey()
+            }
+        }
+    }
+
+    private static func hitWantsTyping(_ view: NSView?) -> Bool {
+        var current = view
+        while let candidate = current {
+            if candidate is NSTextView || candidate is NSTextField { return true }
+            let name = NSStringFromClass(type(of: candidate))
+            if name.contains("TextView") || name.contains("TextField") || name.contains("TextEditor") {
+                return true
+            }
+            current = candidate.superview
+        }
+        return false
+    }
 }
