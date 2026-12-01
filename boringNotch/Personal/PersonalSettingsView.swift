@@ -38,7 +38,7 @@ struct PersonalSettings: View {
     @State private var domainText = ""
     @State private var bundleText = ""
     @State private var apiKey = ""
-    @State private var keyStatus = KeychainStore.get(account: KeychainStore.hqAccount) == nil ? "No API key saved" : "API key is in the Keychain"
+    @State private var keyStatus = KeychainStore.locationLine(account: KeychainStore.hqAccount)
     @State private var helperStatus = ""
 
     var body: some View {
@@ -127,12 +127,17 @@ struct PersonalSettings: View {
                 SecureField("API key", text: $apiKey)
                 HStack {
                     Button("Save API key") {
-                        if let failure = KeychainStore.set(apiKey, account: KeychainStore.hqAccount) {
-                            keyStatus = failure
-                        } else {
+                        switch KeychainStore.set(apiKey, account: KeychainStore.hqAccount) {
+                        case .keychain:
                             apiKey = ""
                             keyStatus = "API key is in the Keychain"
                             deadline.refresh()
+                        case .file(let message):
+                            apiKey = ""
+                            keyStatus = message
+                            deadline.refresh()
+                        case .failed(let message):
+                            keyStatus = message
                         }
                     }
                     Button("Remove API key") {
@@ -152,7 +157,7 @@ struct PersonalSettings: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
-                Text("The server defaults to \(HQAPI.defaultBase). Notch calls /api/views/today on it and sends the key as Authorization: Bearer. The key stays in the Keychain.")
+                Text("The server defaults to \(HQAPI.defaultBase). Notch calls /api/views/today on it and sends the key as Authorization: Bearer. The key is stored in the login Keychain. If macOS refuses that, it is saved in a private file under Application Support, and the status line includes the Keychain error code.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } header: {

@@ -253,26 +253,13 @@ struct PersonalClosedStatus: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { _ in
-            HStack(spacing: 0) {
-                HStack {
-                    Text(personal.closedLine?.text ?? "")
-                        .font(.subheadline)
-                        .lineLimit(1)
-                        .foregroundStyle(.white)
-                }
-                .frame(width: 220, alignment: .trailing)
-
-                Rectangle()
-                    .fill(.black)
-                    .frame(width: vm.closedNotchSize.width + 10)
-
-                HStack {
-                    Image(systemName: personal.closedLine?.icon ?? "circle")
-                        .foregroundStyle(.white)
-                }
-                .frame(width: 76, alignment: .leading)
-            }
-            .frame(height: vm.effectiveClosedNotchHeight, alignment: .center)
+            Text(personal.closedLine?.text ?? "")
+                .font(.caption2.monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .foregroundStyle(.white)
         }
+        .frame(width: max(0, vm.closedNotchSize.width - 20), height: vm.effectiveClosedNotchHeight)
+        .clipped()
     }
 }

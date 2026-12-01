@@ -59,7 +59,7 @@ final class HQDeadlineService: ObservableObject {
             return
         }
         guard let key = KeychainStore.get(account: KeychainStore.hqAccount), !key.isEmpty else {
-            line = "No HQ API key in the Keychain. Save it in Settings. Notch will call \(url.absoluteString)."
+            line = "No HQ API key saved. Save it in Settings. Notch will call \(url.absoluteString)."
             return
         }
         generation += 1

@@ -31,7 +31,7 @@ Open `boringNotch.xcodeproj` in Xcode and run the `boringNotch` scheme. The pers
 
 ## Personal features
 
-Each one has a switch under **Settings → Personal**. The **Today** tab in the notch holds the detail. The closed notch shows one line: focus, an agent that needs you, or a close Jumu'ah first; otherwise the next salah, the HQ task, or an agent that is working.
+Each one has a switch under **Settings → Personal**. The **Today** tab in the notch holds the detail. The closed notch stays its normal width. A short status can sit in that footprint (focus, an agent that needs you, or a close Jumu'ah first; otherwise the next salah, the HQ task, or an agent that is working). It does not grow into the menu bar.
 
 ### Agent status and context
 
@@ -125,7 +125,7 @@ That URL was checked on 2026-11-30. The city lookup `timingsByCity?city=Kitchene
 
 The notch shows the **first task** from HQ's Today view: title and deadline. The Today tab also shows that task's `next_action`, and the next block or event when the same response includes one.
 
-HQ's server defaults to `https://hq.hamzaammar.ca`. Notch calls `GET /api/views/today` and sends `Authorization: Bearer` with the key you save in **Settings → Personal**. The key goes to the login Keychain (`local.notch` / `hq-api-key`). It is not written into settings or the repo. Save the key, then **Check now**. The line under that button, and the Today tab, say what happened: missing key, rejected key, or the task.
+HQ's server defaults to `https://hq.hamzaammar.ca`. Notch calls `GET /api/views/today` and sends `Authorization: Bearer` with the key you save in **Settings → Personal**. The key goes to the login Keychain (`local.notch` / `hq-api-key`), with no keychain access group. It is not written into settings or the repo. If the Keychain refuses the save, Notch writes the same key to `~/Library/Application Support/Notch/hq-api-key` (mode 0600) and the status line shows the Keychain's OSStatus code and message. Save the key, then **Check now**. The line under that button, and the Today tab, say what happened: missing key, rejected key, or the task.
 
 `/api/views/today` returns `{date, tasks, blocks, events}`. Tasks are in your order and include `id`, `title`, `status`, `priority`, `deadline`, `next_action`, and `progress`. `deadline` may be null. The last good task is cached in `hq-today.json` when a later request fails. Change **HQ server** only if the server moves. The path stays `/api/views/today`.
 

@@ -67,8 +67,8 @@ struct ContentView: View {
         {
             chinWidth = 640
         } else if personalUrgentStatus || personalIdleStatus {
-            // Left label (220), the gap the battery row uses (10), and the icon wing (76).
-            chinWidth += 306
+            // Focus, agents, prayer and HQ stay inside the closed notch.
+            chinWidth = vm.closedNotchSize.width
         } else if (!coordinator.expandingView.show || coordinator.expandingView.type == .music)
             && vm.notchState == .closed && (musicManager.isPlaying || !musicManager.isPlayerIdle)
             && coordinator.musicLiveActivityEnabled && !vm.hideOnClosed

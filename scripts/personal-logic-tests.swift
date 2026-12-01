@@ -88,6 +88,27 @@ expect(PrayerMath.countdown(45) == "45s", "seconds")
 expect(PrayerMath.countdown(90) == "1m", "minutes")
 expect(PrayerMath.countdown(3700) == "1h 1m", "hours")
 
+let secretURL = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+    .appendingPathComponent("notch-secret-\(UUID().uuidString)")
+do {
+    try LocalSecretFile.write("secret-value", to: secretURL)
+    let attrs = try FileManager.default.attributesOfItem(atPath: secretURL.path)
+    let mode: Int
+    if let number = attrs[.posixPermissions] as? Int {
+        mode = number
+    } else if let number = attrs[.posixPermissions] as? NSNumber {
+        mode = number.intValue
+    } else {
+        mode = -1
+    }
+    expect(mode & 0o777 == 0o600, "secret mode \(String(mode, radix: 8))")
+    expect(LocalSecretFile.read(from: secretURL) == "secret-value", "secret read")
+    LocalSecretFile.delete(secretURL)
+    expect(LocalSecretFile.read(from: secretURL) == nil, "secret deleted")
+} catch {
+    expect(false, "secret file \(error)")
+}
+
 if failures.isEmpty {
     print("ok")
 } else {
