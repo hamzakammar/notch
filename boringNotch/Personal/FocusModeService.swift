@@ -70,10 +70,17 @@ enum FocusHelperSession {
         return text.isEmpty ? nil : text
     }
 
-    private static func exchange(_ packet: Data) -> Result<Data, String> {
-        let descriptor = socket(AF_INET, SOCK_STREAM, 0)
+    /// Not `Result`: its failure type has to be an `Error`, and these are status strings.
+    private enum Exchange {
+        case success(Data)
+        case failure(String)
+    }
+
+    private static func exchange(_ packet: Data) -> Exchange {
+        // Darwin. explicitly: this type's `send` method would otherwise hide Darwin.send.
+        let descriptor = Darwin.socket(AF_INET, SOCK_STREAM, 0)
         if descriptor < 0 { return .failure("Couldn't open a local socket.") }
-        defer { close(descriptor) }
+        defer { Darwin.close(descriptor) }
 
         var address = sockaddr_in()
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
@@ -86,7 +93,7 @@ enum FocusHelperSession {
         _ = fcntl(descriptor, F_SETFL, flags | O_NONBLOCK)
         let connected: Int32 = withUnsafePointer(to: &address) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                connect(descriptor, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                Darwin.connect(descriptor, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
             }
         }
         if connected != 0 && errno != EINPROGRESS {
@@ -109,13 +116,13 @@ enum FocusHelperSession {
         _ = fcntl(descriptor, F_SETFL, flags)
         let sent: Int = packet.withUnsafeBytes { raw in
             guard let base = raw.baseAddress else { return -1 }
-            return send(descriptor, base, raw.count, 0)
+            return Darwin.send(descriptor, base, raw.count, 0)
         }
         if sent != packet.count {
             return .failure("The focus helper didn't take the request.")
         }
         var buffer = [UInt8](repeating: 0, count: 8192)
-        let received = recv(descriptor, &buffer, buffer.count, 0)
+        let received = Darwin.recv(descriptor, &buffer, buffer.count, 0)
         if received <= 0 {
             return .failure("The focus helper closed the connection.")
         }
