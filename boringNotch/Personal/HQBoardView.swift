@@ -17,143 +17,186 @@ struct HQBoardView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
-                if !board.header.isEmpty {
-                    Text(board.header)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                if let name = board.principalName {
-                    Text(name)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-                if board.agentsPaused {
-                    Text("Agents paused")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-                if !board.statusLine.isEmpty {
-                    Text(board.statusLine)
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
-                        .textSelection(.enabled)
-                }
+            VStack(alignment: .leading, spacing: 20) {
+                header
                 addRow
                 if let commitment = board.commitment {
                     Text(commitment)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .font(HQType.status)
+                        .foregroundStyle(HQColor.text2)
                         .lineLimit(1)
                 }
                 if let briefing = board.briefingText, !briefing.isEmpty {
-                    DisclosureGroup("Briefing") {
+                    DisclosureGroup {
                         Text(briefing)
-                            .font(.caption2)
-                            .foregroundStyle(.white.opacity(0.85))
+                            .font(HQType.body)
+                            .foregroundStyle(HQColor.text2)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, 4)
+                    } label: {
+                        Text("Briefing")
+                            .font(HQType.label)
+                            .foregroundStyle(HQColor.text3)
                     }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .tint(HQColor.text3)
                 }
                 ForEach(board.sections) { section in
-                    Text(section.title)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    ForEach(section.tasks) { task in
-                        taskRow(task)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(section.title)
+                            .font(HQType.label)
+                            .foregroundStyle(HQColor.text3)
+                            .tracking(0.4)
+                        VStack(spacing: 0) {
+                            ForEach(Array(section.tasks.enumerated()), id: \.element.id) { index, task in
+                                if index > 0 {
+                                    Rectangle()
+                                        .fill(HQColor.hairline)
+                                        .frame(height: 1)
+                                        .padding(.leading, 28)
+                                }
+                                taskRow(task)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                        .background(HQColor.grouped, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(HQColor.hairline, lineWidth: 1)
+                        }
                     }
                 }
-                Text("Scratch")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                TextEditor(text: $scratch)
-                    .font(.caption)
-                    .foregroundStyle(.white)
-                    .scrollContentBackground(.hidden)
-                    .frame(minHeight: 56, maxHeight: 56)
-                    .padding(4)
-                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
-                Text("Scratch stays on this Mac.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                scratchBlock
             }
-            .padding(.horizontal, 8)
-            .padding(.bottom, 8)
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .scrollIndicators(.never)
+        .scrollIndicators(.automatic)
+        .background(HQColor.bg)
         .onAppear { Task { await board.refresh() } }
     }
 
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if !board.header.isEmpty {
+                Text(board.header)
+                    .font(HQType.body)
+                    .foregroundStyle(HQColor.text2)
+            }
+            if let name = board.principalName {
+                Text(name)
+                    .font(HQType.status)
+                    .foregroundStyle(HQColor.text3)
+            }
+            if board.agentsPaused {
+                Text("Agents paused")
+                    .font(HQType.status)
+                    .foregroundStyle(HQColor.warn)
+            }
+            if !board.statusLine.isEmpty {
+                Text(board.statusLine)
+                    .font(HQType.body)
+                    .foregroundStyle(HQColor.danger)
+                    .textSelection(.enabled)
+            }
+        }
+    }
+
     private var addRow: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             TextField("Add a to-do", text: $draft)
                 .textFieldStyle(.plain)
-                .font(.callout)
+                .modifier(HQField())
+                .frame(maxWidth: .infinity)
                 .onSubmit { Task { await submit(forAgents: false) } }
             Button("Inbox") { Task { await submit(forAgents: false) } }
-                .buttonStyle(.plain)
-                .font(.caption)
+                .buttonStyle(HQButtonStyle(kind: .primary))
             Button("Agent") { Task { await submit(forAgents: true) } }
-                .buttonStyle(.plain)
-                .font(.caption)
+                .buttonStyle(HQButtonStyle(kind: .secondary))
+        }
+    }
+
+    private var scratchBlock: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Scratch")
+                .font(HQType.label)
+                .foregroundStyle(HQColor.text3)
+                .tracking(0.4)
+            TextEditor(text: $scratch)
+                .font(HQType.body)
+                .foregroundStyle(HQColor.text)
+                .scrollContentBackground(.hidden)
+                .frame(minHeight: 72, maxHeight: 96)
+                .padding(8)
+                .background(HQColor.elevated, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(HQColor.hairlineStrong, lineWidth: 1)
+                }
+            Text("Scratch stays on this Mac.")
+                .font(HQType.status)
+                .foregroundStyle(HQColor.text3)
         }
     }
 
     private func taskRow(_ task: HQOpenTask) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .top, spacing: 6) {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 8) {
                 Button {
                     Task { await board.complete(task) }
                 } label: {
                     Image(systemName: "circle")
-                        .font(.caption)
+                        .font(.system(size: 13, weight: .regular))
+                        .foregroundStyle(HQColor.status(task.status))
+                        .frame(width: 22, height: 22)
                 }
                 .buttonStyle(.plain)
                 .disabled(board.busyTaskID != nil)
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: 2) {
                     Button {
                         board.openOnWeb(task)
                     } label: {
                         Text(task.title)
-                            .font(.callout)
-                            .foregroundStyle(.white)
+                            .font(HQType.title)
+                            .foregroundStyle(HQColor.text)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                     }
                     .buttonStyle(.plain)
                     noteLine(task)
                 }
+                Spacer(minLength: 4)
                 if task.status == "inbox" || (task.status == "ready" && task.agent_executable != true) {
                     Button("Agent") { Task { await board.sendToAgent(task) } }
-                        .buttonStyle(.plain)
-                        .font(.caption2)
+                        .buttonStyle(HQButtonStyle(kind: .secondary, compact: true))
                         .disabled(board.busyTaskID != nil)
                 }
             }
             if task.status == "blocked" {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     TextField("Answer", text: answerBinding(task.id))
                         .textFieldStyle(.plain)
-                        .font(.caption)
+                        .modifier(HQField())
+                        .frame(maxWidth: .infinity)
                     Button("Send") { Task { await board.answer(task, text: answers[task.id] ?? "") } }
-                        .buttonStyle(.plain)
-                        .font(.caption2)
+                        .buttonStyle(HQButtonStyle(kind: .primary, compact: true))
                         .disabled(board.busyTaskID != nil)
                 }
+                .padding(.leading, 30)
             }
             if task.status == "review" {
                 HStack(spacing: 8) {
                     Button("Approve") { Task { await board.decide(task, approve: true) } }
+                        .buttonStyle(HQButtonStyle(kind: .primary, compact: true))
                     Button("Reject") { Task { await board.decide(task, approve: false) } }
+                        .buttonStyle(HQButtonStyle(kind: .danger, compact: true))
                 }
-                .buttonStyle(.plain)
-                .font(.caption2)
                 .disabled(board.busyTaskID != nil)
+                .padding(.leading, 30)
             }
         }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
     }
 
     private func noteLine(_ task: HQOpenTask) -> some View {
@@ -166,8 +209,8 @@ struct HQBoardView: View {
         return Group {
             if !note.isEmpty {
                 Text(note)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(HQType.body)
+                    .foregroundStyle(HQColor.text2)
                     .lineLimit(2)
             }
         }

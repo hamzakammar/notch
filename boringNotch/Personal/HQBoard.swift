@@ -105,6 +105,18 @@ struct HQBoardSection: Equatable, Identifiable, Sendable {
     var id: String { kind.rawValue }
 }
 
+enum HQLayout {
+    static let preferredPanel = CGSize(width: 720, height: 480)
+
+    /// Fit the HQ panel on the visible screen without going under the normal open size.
+    static func panelSize(available: CGSize, minimum: CGSize) -> CGSize {
+        CGSize(
+            width: min(preferredPanel.width, max(minimum.width, available.width)),
+            height: min(preferredPanel.height, max(minimum.height, available.height))
+        )
+    }
+}
+
 enum HQBoard {
     static let toronto = TimeZone(identifier: "America/Toronto")!
     static let openStatuses = "inbox,ready,in_progress,blocked,review"

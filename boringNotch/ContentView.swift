@@ -31,6 +31,17 @@ struct ContentView: View {
     @State private var anyDropDebounceTask: Task<Void, Never>?
 
     @State private var gestureProgress: CGFloat = .zero
+    /// Stays at the larger HQ size until the shrink animation finishes, so the shape is not clipped on the way down.
+    @State private var heldCeiling: CGSize = windowSize
+    @State private var ceilingTask: Task<Void, Never>?
+
+    private var layoutCeiling: CGSize {
+        let live = ceiling(for: vm.notchSize, state: vm.notchState)
+        return CGSize(
+            width: max(live.width, heldCeiling.width),
+            height: max(live.height, heldCeiling.height)
+        )
+    }
 
     @State private var haptics: Bool = false
 
@@ -176,13 +187,17 @@ struct ContentView: View {
                     )
                 
                 mainLayout
-                    .frame(height: vm.notchState == .open ? vm.notchSize.height : nil)
+                    .frame(
+                        width: vm.notchState == .open ? vm.notchSize.width : nil,
+                        height: vm.notchState == .open ? vm.notchSize.height : nil
+                    )
                     .conditionalModifier(true) { view in
                         let openAnimation = Animation.spring(response: 0.42, dampingFraction: 0.8, blendDuration: 0)
                         let closeAnimation = Animation.spring(response: 0.45, dampingFraction: 1.0, blendDuration: 0)
                         
                         return view
                             .animation(vm.notchState == .open ? openAnimation : closeAnimation, value: vm.notchState)
+                            .animation(openAnimation, value: vm.notchSize)
                             .animation(.smooth, value: gestureProgress)
                     }
                     .contentShape(Rectangle())
@@ -221,7 +236,21 @@ struct ContentView: View {
                     .onChange(of: prayer.attention?.key) { _, key in
                         openForPrayer(key)
                     }
+                    .onChange(of: coordinator.currentView) { _, view in
+                        guard vm.notchState == .open else { return }
+                        let next = openSize(for: view, screenUUID: vm.screenUUID)
+                        guard next != vm.notchSize else { return }
+                        withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) {
+                            vm.notchSize = next
+                        }
+                    }
+                    .onChange(of: vm.notchSize) { _, size in
+                        updateLayoutCeiling(for: size, state: vm.notchState)
+                        NotchWindowFit.sync(state: vm.notchState, notchSize: size)
+                    }
                     .onChange(of: vm.notchState) { _, newState in
+                        updateLayoutCeiling(for: vm.notchSize, state: newState)
+                        NotchWindowFit.sync(state: newState, notchSize: vm.notchSize)
                         if newState == .closed && isHovering {
                             withAnimation {
                                 isHovering = false
@@ -267,7 +296,7 @@ struct ContentView: View {
             }
         }
         .padding(.bottom, 8)
-        .frame(maxWidth: windowSize.width, maxHeight: windowSize.height, alignment: .top)
+        .frame(maxWidth: layoutCeiling.width, maxHeight: layoutCeiling.height, alignment: .top)
         .compositingGroup()
         .scaleEffect(
             x: gestureScale,
@@ -425,6 +454,7 @@ struct ContentView: View {
                         HQBoardView()
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .transition(
                     .scale(scale: 0.8, anchor: .top)
                     .combined(with: .opacity)
@@ -573,6 +603,29 @@ struct ContentView: View {
         }
         } else {
             EmptyView()
+        }
+    }
+
+    private func ceiling(for size: CGSize, state: NotchState) -> CGSize {
+        let expanded = state == .open && (size.width > openNotchSize.width + 0.5 || size.height > openNotchSize.height + 0.5)
+        if expanded {
+            return CGSize(width: size.width, height: size.height + shadowPadding)
+        }
+        return windowSize
+    }
+
+    private func updateLayoutCeiling(for size: CGSize, state: NotchState) {
+        let next = ceiling(for: size, state: state)
+        let growing = next.width > heldCeiling.width + 0.5 || next.height > heldCeiling.height + 0.5
+        ceilingTask?.cancel()
+        if growing {
+            heldCeiling = next
+            return
+        }
+        ceilingTask = Task {
+            try? await Task.sleep(for: .milliseconds(850))
+            guard !Task.isCancelled else { return }
+            heldCeiling = ceiling(for: vm.notchSize, state: vm.notchState)
         }
     }
 

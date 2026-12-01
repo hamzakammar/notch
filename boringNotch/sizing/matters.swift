@@ -7,6 +7,7 @@
 
 import Defaults
 import Foundation
+import QuartzCore
 import SwiftUI
 
 let downloadSneakSize: CGSize = .init(width: 65, height: 1)
@@ -15,6 +16,21 @@ let batterySneakSize: CGSize = .init(width: 160, height: 1)
 let shadowPadding: CGFloat = 20
 let openNotchSize: CGSize = .init(width: 640, height: 190)
 let windowSize: CGSize = .init(width: openNotchSize.width, height: openNotchSize.height + shadowPadding)
+
+/// The HQ tab's open size. Other tabs stay at `openNotchSize`. The closed notch is never this size.
+@MainActor func hqOpenNotchSize(screenUUID: String? = nil) -> CGSize {
+    let screen = screenUUID.flatMap { NSScreen.screen(withUUID: $0) } ?? NSScreen.main
+    guard let screen else { return HQLayout.preferredPanel }
+    let available = CGSize(
+        width: screen.visibleFrame.width - 48,
+        height: screen.visibleFrame.height - 24
+    )
+    return HQLayout.panelSize(available: available, minimum: openNotchSize)
+}
+
+@MainActor func openSize(for view: NotchViews, screenUUID: String?) -> CGSize {
+    view == .hq ? hqOpenNotchSize(screenUUID: screenUUID) : openNotchSize
+}
 let cornerRadiusInsets: (opened: (top: CGFloat, bottom: CGFloat), closed: (top: CGFloat, bottom: CGFloat)) = (opened: (top: 19, bottom: 24), closed: (top: 6, bottom: 14))
 
 enum MusicPlayerImageSizes {
@@ -75,4 +91,55 @@ enum MusicPlayerImageSizes {
     }
 
     return .init(width: notchWidth, height: notchHeight)
+}
+
+/// The panel window stays the normal `windowSize` except while the HQ tab is open,
+/// when it grows so the larger notch is not clipped. The top edge stays on the screen top.
+@MainActor enum NotchWindowFit {
+    private static var shrink: DispatchWorkItem?
+
+    static func sync(state: NotchState, notchSize: CGSize) {
+        let expanded = state == .open && (notchSize.width > openNotchSize.width + 0.5 || notchSize.height > openNotchSize.height + 0.5)
+        let target = expanded
+            ? NSSize(width: notchSize.width, height: notchSize.height + shadowPadding)
+            : NSSize(width: windowSize.width, height: windowSize.height)
+        shrink?.cancel()
+        shrink = nil
+        if expanded {
+            apply(target, animated: false)
+        } else {
+            let work = DispatchWorkItem { apply(target, animated: true) }
+            shrink = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.85, execute: work)
+        }
+    }
+
+    private static func apply(_ size: NSSize, animated: Bool) {
+        for window in NSApp.windows where window is BoringNotchSkyLightWindow {
+            guard let screen = window.screen ?? NSScreen.main else { continue }
+            let frame = screen.frame
+            let width = min(size.width, frame.width - 8)
+            let height = min(size.height, frame.height - 8)
+            let rect = NSRect(
+                x: frame.origin.x + (frame.width - width) / 2,
+                y: frame.origin.y + frame.height - height,
+                width: width,
+                height: height
+            )
+            let current = window.frame
+            if abs(current.width - width) < 0.5, abs(current.height - height) < 0.5,
+               abs(current.origin.x - rect.origin.x) < 0.5, abs(current.origin.y - rect.origin.y) < 0.5 {
+                return
+            }
+            if animated {
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.42
+                    context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                    window.animator().setFrame(rect, display: true)
+                }
+            } else {
+                window.setFrame(rect, display: true)
+            }
+        }
+    }
 }

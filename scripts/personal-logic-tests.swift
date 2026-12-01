@@ -161,6 +161,10 @@ let failed = """
 {"error":{"code":"forbidden","message":"Reading controls needs tasks:read or agent:work."}}
 """.data(using: .utf8)!
 expect(HQBoard.httpFailure(status: 403, data: failed) == "HTTP 403 Reading controls needs tasks:read or agent:work.", "http failure")
+let roomy = HQLayout.panelSize(available: CGSize(width: 1400, height: 900), minimum: CGSize(width: 640, height: 190))
+expect(roomy == CGSize(width: 720, height: 480), "hq panel prefers 720x480")
+let tight = HQLayout.panelSize(available: CGSize(width: 500, height: 300), minimum: CGSize(width: 640, height: 190))
+expect(tight == CGSize(width: 640, height: 300), "hq panel stays at least the normal open width")
 expect(HQBoard.principalName(from: #"{"id":"p","name":"Hamza","kind":"owner","scopes":[]}"#.data(using: .utf8)!) == "Hamza", "me")
 let conflict = """
 {"error":{"code":"conflict","message":"Version mismatch.","details":{"current":{"id":"t1","title":"One","status":"ready","version":9}}}}
