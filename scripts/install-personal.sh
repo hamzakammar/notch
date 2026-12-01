@@ -77,19 +77,26 @@ fi
 
 echo "Building $scheme Release from $project"
 echo "Derived data: $root/xbuild"
-xcodebuild \
-    -project "$project" \
-    -scheme "$scheme" \
-    -configuration Release \
-    -derivedDataPath "$root/xbuild" \
-    CODE_SIGN_STYLE=Manual \
-    CODE_SIGN_IDENTITY="-" \
-    "CODE_SIGN_IDENTITY[sdk=macosx*]=-" \
-    DEVELOPMENT_TEAM="" \
-    CODE_SIGNING_ALLOWED=YES \
-    OTHER_CODE_SIGN_FLAGS="--timestamp=none" \
-    ENABLE_HARDENED_RUNTIME=NO \
+# One argument per array slot. No sdk= condition: brackets and * are
+# split by the shell and xcodebuild then looks for a certificate named macosx*]=-.
+xcode_args=(
+    xcodebuild
+    -project "$project"
+    -scheme "$scheme"
+    -configuration Release
+    -derivedDataPath "$root/xbuild"
+    CODE_SIGN_STYLE=Manual
+    CODE_SIGN_IDENTITY=-
+    DEVELOPMENT_TEAM=
+    PROVISIONING_PROFILE_SPECIFIER=
+    CODE_SIGNING_ALLOWED=NO
+    CODE_SIGNING_REQUIRED=NO
+    ENABLE_HARDENED_RUNTIME=NO
     build
+)
+echo "xcodebuild command:"
+printf '  %q\n' "${xcode_args[@]}"
+"${xcode_args[@]}"
 
 app="$root/xbuild/Build/Products/Release/Notch.app"
 if [[ ! -d "$app" ]]; then
@@ -108,6 +115,48 @@ for helper in notch-focus-helper.py notch-agent-hook.py; do
         exit 1
     fi
 done
+
+# The build is unsigned (CODE_SIGNING_ALLOWED=NO) so package targets never
+# look up a certificate. Sign the XPC helper first, with its entitlements,
+# then every other nested bundle, then the app. --deep is not used on the
+# app: it would replace the helper signature and drop those entitlements.
+sign_adhoc() {
+    local target="$1"
+    local entitlements="${2:-}"
+    local args=(codesign --force --sign - --timestamp=none)
+    if [[ -n "$entitlements" ]]; then
+        args+=(--entitlements "$entitlements")
+    fi
+    args+=("$target")
+    printf 'codesign:'
+    printf ' %q' "${args[@]}"
+    printf '\n'
+    "${args[@]}"
+}
+
+app_entitlements="$root/boringNotch/boringNotch.entitlements"
+helper_entitlements="$root/BoringNotchXPCHelper/BoringNotchXPCHelper.entitlements"
+if [[ ! -f "$app_entitlements" || ! -f "$helper_entitlements" ]]; then
+    echo "Missing entitlements file. Refusing to sign without them." >&2
+    exit 1
+fi
+
+nested=()
+while IFS= read -r item; do
+    [[ -n "$item" ]] && nested+=("$item")
+done < <(find "$app" -depth \( -name '*.xpc' -o -name '*.framework' -o -name '*.appex' -o -name '*.bundle' -o -name '*.dylib' \) -print)
+for item in "${nested[@]+"${nested[@]}"}"; do
+    case "$item" in
+        */BoringNotchXPCHelper.xpc)
+            sign_adhoc "$item" "$helper_entitlements"
+            ;;
+        *)
+            sign_adhoc "$item"
+            ;;
+    esac
+done
+sign_adhoc "$app" "$app_entitlements"
+codesign --verify --verbose=2 "$app"
 
 if pgrep -x Notch >/dev/null 2>&1; then
     osascript -e 'tell application "Notch" to quit' >/dev/null 2>&1 || true
